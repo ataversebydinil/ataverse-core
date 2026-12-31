@@ -41,7 +41,7 @@ pub fn CoreBootstrapState.start_next(
 }
 
 pub fn CoreBootstrapState.is_complete(state: CoreBootstrapState) -> bool {
-    state.highest_ready_order == 11 && state.started_count == 11
+    state.highest_ready_order == 13 && state.started_count == 13
 }
 
 pub fn CoreBootstrapState.require_service_ready(

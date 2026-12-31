@@ -1,0 +1,97 @@
+namespace ataverse_core.core_contract
+
+@derive(Copy, Eq, Show)
+pub enum CoreError {
+    EmptyAppId
+    EmptyVersion
+    EmptyProtocolVersion
+}
+
+@derive(Copy, Eq, Show)
+pub enum HostTarget {
+    Native
+    Wasm32
+    CloudflareWorker
+    VercelEdge
+    AtaxRemote
+}
+
+@derive(Copy, Eq, Show)
+pub enum CoreServiceKind {
+    Pandora
+    Mycelium
+    Hydra
+    Gaia
+    Karma
+    Ferna
+    Christos
+    Techne
+    Agora
+}
+
+@derive(Copy, Eq, Show)
+pub enum ServiceHealth {
+    Pending
+    Ready
+    Degraded
+    Stopped
+}
+
+@derive(Show)
+pub struct CoreIdentity {
+    pub app_id: str
+    pub version: str
+    pub protocol_version: str
+    pub target: HostTarget
+}
+
+pub fn CoreIdentity.create(
+    app_id: str,
+    version: str,
+    protocol_version: str,
+    target: HostTarget
+) -> CoreIdentity fails { CoreError } {
+    if app_id.trim().is_empty() {
+        fail .EmptyAppId
+    }
+    if version.trim().is_empty() {
+        fail .EmptyVersion
+    }
+    if protocol_version.trim().is_empty() {
+        fail .EmptyProtocolVersion
+    }
+    CoreIdentity {
+        app_id: app_id.clone()
+        version: version.clone()
+        protocol_version: protocol_version.clone()
+        target: target
+    }
+}
+
+pub fn CoreServiceKind.key(kind: CoreServiceKind) -> str {
+    match kind {
+        .Pandora => "pandora"
+        .Mycelium => "mycelium"
+        .Hydra => "hydra"
+        .Gaia => "gaia"
+        .Karma => "karma"
+        .Ferna => "ferna"
+        .Christos => "christos"
+        .Techne => "techne"
+        .Agora => "agora"
+    }
+}
+
+pub fn CoreServiceKind.startup_order(kind: CoreServiceKind) -> u8 {
+    match kind {
+        .Pandora => 1
+        .Mycelium => 2
+        .Hydra => 3
+        .Gaia => 4
+        .Karma => 5
+        .Ferna => 6
+        .Christos => 7
+        .Techne => 8
+        .Agora => 9
+    }
+}

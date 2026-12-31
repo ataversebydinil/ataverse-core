@@ -1,0 +1,430 @@
+namespace ataverse_core.google_mcp_auth
+
+pub const GOOGLE_REMOTE_AUTH_CONTRACT_VERSION: str = "atax.google.remote.mcp.auth.v1"
+pub const GOOGLE_IDENTITY_PROVIDER: str = "google"
+
+@derive(Copy, Eq, Show)
+pub enum ApprovalTarget {
+    AtaxMain
+    CloudflareApp
+}
+
+@derive(Copy, Eq, Show)
+pub enum ApprovalStatus {
+    Pending
+    Approved
+    Denied
+    Revoked
+    Expired
+}
+
+@derive(Copy, Eq, Show)
+pub enum McpAccessScope {
+    McpRead
+    McpWorkflowExecute
+    McpRemoteDispatch
+    McpAdmin
+}
+
+@derive(Copy, Eq, Show)
+pub enum AuthError {
+    EmptyGoogleSub
+    InvalidGoogleEmail
+    EmailNotVerified
+    EmptyRemoteId
+    EmptyRequestId
+    EmptyApprover
+    EmptyGrantId
+    EmptyReason
+    InvalidTtl
+    DuplicatePendingRequest
+    RequestNotFound
+    AlreadyDecided
+    NotApproved
+    AccessRevoked
+    GrantExpired
+    InsufficientScope
+}
+
+pub fn ApprovalTarget.key(target: ApprovalTarget) -> str {
+    match target {
+        .AtaxMain => "atax_main"
+        .CloudflareApp => "cloudflare_app"
+    }
+}
+
+pub fn McpAccessScope.key(scope: McpAccessScope) -> str {
+    match scope {
+        .McpRead => "mcp:read"
+        .McpWorkflowExecute => "mcp:workflow:execute"
+        .McpRemoteDispatch => "mcp:remote:dispatch"
+        .McpAdmin => "mcp:admin"
+    }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c >= 65u32 && c <= 90u32 {
+            out.push_char(std.text.Char(c + 32u32))
+        } else {
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+priv fn is_valid_email(email: str) -> bool {
+    let trimmed = email.trim()
+    if trimmed.len() < 5 {
+        return false
+    }
+    let at_count: u64 = 0
+    let has_dot_after_at = false
+    let seen_at = false
+    for c in trimmed.chars() {
+        if c == 32u32 {
+            return false
+        }
+        if c == 64u32 {
+            at_count = at_count + 1
+            seen_at = true
+        } else if seen_at && c == 46u32 {
+            has_dot_after_at = true
+        }
+    }
+    at_count == 1 && has_dot_after_at && !trimmed.starts_with("@") && !trimmed.ends_with(".")
+}
+
+/// Verified Google OAuth/OIDC identity (strictly secret-free: never stores raw tokens).
+@derive(Show)
+pub struct GoogleIdentity {
+    pub google_sub: str
+    pub email: str
+    pub email_verified: bool
+    pub display_name: str
+    pub hosted_domain: str
+}
+
+pub fn GoogleIdentity.create(
+    google_sub: str,
+    email: str,
+    email_verified: bool,
+    display_name: str,
+    hosted_domain: str,
+) -> GoogleIdentity fails { AuthError } {
+    let sub = google_sub.trim()
+    if sub.is_empty() {
+        fail .EmptyGoogleSub
+    }
+    if !email_verified {
+        fail .EmailNotVerified
+    }
+    let norm_email = ascii_lower(email.trim())
+    if !is_valid_email(norm_email) {
+        fail .InvalidGoogleEmail
+    }
+    GoogleIdentity {
+        google_sub: sub.clone()
+        email: move norm_email
+        email_verified: true
+        display_name: display_name.trim().clone()
+        hosted_domain: ascii_lower(hosted_domain.trim())
+    }
+}
+
+@derive(Show)
+pub struct RemoteMcpApprovalRequest {
+    pub request_id: str
+    pub google_sub: str
+    pub email: str
+    pub display_name: str
+    pub remote_id: str
+    pub remote_platform: str
+    pub target: ApprovalTarget
+    pub requested_scope: McpAccessScope
+    pub status: ApprovalStatus
+    pub requested_at_ms: u64
+    pub decided_at_ms: u64
+    pub decided_by: str
+    pub decision_reason: str
+}
+
+@derive(Show)
+pub struct McpAccessGrant {
+    pub grant_id: str
+    pub request_id: str
+    pub google_sub: str
+    pub email: str
+    pub remote_id: str
+    pub approved_by: str
+    pub approved_via: ApprovalTarget
+    pub scope: McpAccessScope
+    pub granted_at_ms: u64
+    pub expires_at_ms: u64
+    pub revoked: bool
+}
+
+pub fn scope_satisfies(granted: McpAccessScope, required: McpAccessScope) -> bool {
+    match granted {
+        .McpAdmin => true
+        .McpRemoteDispatch => match required {
+            .McpRead => true
+            .McpWorkflowExecute => true
+            .McpRemoteDispatch => true
+            .McpAdmin => false
+        }
+        .McpWorkflowExecute => match required {
+            .McpRead => true
+            .McpWorkflowExecute => true
+            .McpRemoteDispatch => false
+            .McpAdmin => false
+        }
+        .McpRead => match required {
+            .McpRead => true
+            .McpWorkflowExecute => false
+            .McpRemoteDispatch => false
+            .McpAdmin => false
+        }
+    }
+}
+
+@derive(Show)
+pub struct GoogleMcpAccessStore {
+    pub requests: Vec<RemoteMcpApprovalRequest>
+    pub grants: Vec<McpAccessGrant>
+}
+
+pub fn GoogleMcpAccessStore.empty() -> GoogleMcpAccessStore {
+    let reqs: Vec<RemoteMcpApprovalRequest> = Vec.new()
+    let grants: Vec<McpAccessGrant> = Vec.new()
+    GoogleMcpAccessStore {
+        requests: move reqs
+        grants: move grants
+    }
+}
+
+/// Step 1: ATAX Remote user logs in with their Google account and sends an
+/// approval request to ATAX Main or the Cloudflare App.
+pub fn GoogleMcpAccessStore.submit_approval_request(
+    mut store: GoogleMcpAccessStore,
+    request_id: str,
+    identity: GoogleIdentity,
+    remote_id: str,
+    remote_platform: str,
+    target: ApprovalTarget,
+    requested_scope: McpAccessScope,
+    now_ms: u64,
+) -> () fails { AuthError } {
+    let rid = request_id.trim()
+    let rem = remote_id.trim()
+    if rid.is_empty() {
+        fail .EmptyRequestId
+    }
+    if rem.is_empty() {
+        fail .EmptyRemoteId
+    }
+    if !identity.email_verified {
+        fail .EmailNotVerified
+    }
+    for i in 0..store.requests.len() {
+        if store.requests[i].request_id == rid {
+            fail .DuplicatePendingRequest
+        }
+        if store.requests[i].google_sub == identity.google_sub
+            && store.requests[i].remote_id == rem
+            && store.requests[i].status == .Pending
+        {
+            fail .DuplicatePendingRequest
+        }
+    }
+    let req = RemoteMcpApprovalRequest {
+        request_id: rid.clone()
+        google_sub: identity.google_sub.clone()
+        email: identity.email.clone()
+        display_name: identity.display_name.clone()
+        remote_id: rem.clone()
+        remote_platform: ascii_lower(remote_platform.trim())
+        target: target
+        requested_scope: requested_scope
+        status: .Pending
+        requested_at_ms: now_ms
+        decided_at_ms: 0u64
+        decided_by: ""
+        decision_reason: ""
+    }
+    store.requests.push(move req)
+}
+
+/// Step 2a: ATAX Main or Cloudflare App admin approves the pending request,
+/// granting the Google account scoped access to the ATAX MCP server.
+pub fn GoogleMcpAccessStore.approve_request(
+    mut store: GoogleMcpAccessStore,
+    request_id: str,
+    approver_principal_id: str,
+    grant_id: str,
+    now_ms: u64,
+    ttl_ms: u64,
+) -> () fails { AuthError } {
+    let approver = approver_principal_id.trim()
+    let gid = grant_id.trim()
+    if approver.is_empty() {
+        fail .EmptyApprover
+    }
+    if gid.is_empty() {
+        fail .EmptyGrantId
+    }
+    if ttl_ms == 0u64 {
+        fail .InvalidTtl
+    }
+    let found_idx: u64 = store.requests.len()
+    for i in 0..store.requests.len() {
+        if store.requests[i].request_id == request_id {
+            found_idx = i
+        }
+    }
+    if found_idx == store.requests.len() {
+        fail .RequestNotFound
+    }
+    if store.requests[found_idx].status != .Pending {
+        fail .AlreadyDecided
+    }
+    store.requests[found_idx].status = .Approved
+    store.requests[found_idx].decided_at_ms = now_ms
+    store.requests[found_idx].decided_by = approver.clone()
+    store.requests[found_idx].decision_reason = "approved"
+
+    let grant = McpAccessGrant {
+        grant_id: gid.clone()
+        request_id: store.requests[found_idx].request_id.clone()
+        google_sub: store.requests[found_idx].google_sub.clone()
+        email: store.requests[found_idx].email.clone()
+        remote_id: store.requests[found_idx].remote_id.clone()
+        approved_by: approver.clone()
+        approved_via: store.requests[found_idx].target
+        scope: store.requests[found_idx].requested_scope
+        granted_at_ms: now_ms
+        expires_at_ms: now_ms + ttl_ms
+        revoked: false
+    }
+    store.grants.push(move grant)
+}
+
+/// Step 2b: ATAX Main or Cloudflare App admin denies the pending request.
+pub fn GoogleMcpAccessStore.deny_request(
+    mut store: GoogleMcpAccessStore,
+    request_id: str,
+    approver_principal_id: str,
+    reason: str,
+    now_ms: u64,
+) -> () fails { AuthError } {
+    let approver = approver_principal_id.trim()
+    let why = reason.trim()
+    if approver.is_empty() {
+        fail .EmptyApprover
+    }
+    if why.is_empty() {
+        fail .EmptyReason
+    }
+    let found_idx: u64 = store.requests.len()
+    for i in 0..store.requests.len() {
+        if store.requests[i].request_id == request_id {
+            found_idx = i
+        }
+    }
+    if found_idx == store.requests.len() {
+        fail .RequestNotFound
+    }
+    if store.requests[found_idx].status != .Pending {
+        fail .AlreadyDecided
+    }
+    store.requests[found_idx].status = .Denied
+    store.requests[found_idx].decided_at_ms = now_ms
+    store.requests[found_idx].decided_by = approver.clone()
+    store.requests[found_idx].decision_reason = why.clone()
+}
+
+/// Revoke all active MCP grants for a Google account immediately.
+pub fn GoogleMcpAccessStore.revoke_google_account(
+    mut store: GoogleMcpAccessStore,
+    google_sub: str,
+    revoker_principal_id: str,
+    reason: str,
+    now_ms: u64,
+) -> u64 fails { AuthError } {
+    let revoker = revoker_principal_id.trim()
+    let why = reason.trim()
+    if revoker.is_empty() {
+        fail .EmptyApprover
+    }
+    if why.is_empty() {
+        fail .EmptyReason
+    }
+    let revoked_count: u64 = 0
+    for i in 0..store.grants.len() {
+        if store.grants[i].google_sub == google_sub && !store.grants[i].revoked {
+            store.grants[i].revoked = true
+            revoked_count = revoked_count + 1
+        }
+    }
+    for i in 0..store.requests.len() {
+        if store.requests[i].google_sub == google_sub && store.requests[i].status == .Approved {
+            store.requests[i].status = .Revoked
+            store.requests[i].decided_at_ms = now_ms
+            store.requests[i].decided_by = revoker.clone()
+            store.requests[i].decision_reason = why.clone()
+        }
+    }
+    revoked_count
+}
+
+/// Step 3: ATAX MCP server authorization gate.
+/// Fails closed unless the Google account has an active, non-revoked,
+/// non-expired grant satisfying `required_scope`.
+pub fn GoogleMcpAccessStore.authorize_mcp_call(
+    store: GoogleMcpAccessStore,
+    google_sub: str,
+    required_scope: McpAccessScope,
+    now_ms: u64,
+) -> str fails { AuthError } {
+    let sub = google_sub.trim()
+    if sub.is_empty() {
+        fail .EmptyGoogleSub
+    }
+    let saw_revoked = false
+    let saw_expired = false
+    let saw_insufficient = false
+    for i in 0..store.grants.len() {
+        if store.grants[i].google_sub == sub {
+            if store.grants[i].revoked {
+                saw_revoked = true
+            } else if now_ms >= store.grants[i].expires_at_ms {
+                saw_expired = true
+            } else if !scope_satisfies(store.grants[i].scope, required_scope) {
+                saw_insufficient = true
+            } else {
+                return store.grants[i].grant_id.clone()
+            }
+        }
+    }
+    if saw_insufficient {
+        fail .InsufficientScope
+    }
+    if saw_expired {
+        fail .GrantExpired
+    }
+    if saw_revoked {
+        fail .AccessRevoked
+    }
+    fail .NotApproved
+}
+
+pub fn GoogleMcpAccessStore.pending_count(store: GoogleMcpAccessStore) -> u64 {
+    let count: u64 = 0
+    for i in 0..store.requests.len() {
+        if store.requests[i].status == .Pending {
+            count = count + 1
+        }
+    }
+    count
+}

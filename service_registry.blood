@@ -1,0 +1,56 @@
+namespace ataverse_core.service_registry
+
+@derive(Copy, Eq, Show)
+pub enum RegistryError {
+    OutOfOrderStart
+    ServiceNotReady
+}
+
+@derive(Show)
+pub struct ServiceSlot {
+    pub kind: ataverse_core.core_contract.CoreServiceKind
+    pub health: ataverse_core.core_contract.ServiceHealth
+}
+
+@derive(Show)
+pub struct CoreBootstrapState {
+    pub highest_ready_order: u8
+    pub started_count: u8
+}
+
+pub fn CoreBootstrapState.initial() -> CoreBootstrapState {
+    CoreBootstrapState {
+        highest_ready_order: 0
+        started_count: 0
+    }
+}
+
+pub fn CoreBootstrapState.start_next(
+    state: CoreBootstrapState,
+    kind: ataverse_core.core_contract.CoreServiceKind
+) -> CoreBootstrapState fails { RegistryError } {
+    let expected = state.highest_ready_order + 1
+    let actual = ataverse_core.core_contract.CoreServiceKind.startup_order(kind)
+    if actual != expected {
+        fail .OutOfOrderStart
+    }
+    CoreBootstrapState {
+        highest_ready_order: actual
+        started_count: state.started_count + 1
+    }
+}
+
+pub fn CoreBootstrapState.is_complete(state: CoreBootstrapState) -> bool {
+    state.highest_ready_order == 13 && state.started_count == 13
+}
+
+pub fn CoreBootstrapState.require_service_ready(
+    state: CoreBootstrapState,
+    kind: ataverse_core.core_contract.CoreServiceKind
+) -> bool fails { RegistryError } {
+    let order = ataverse_core.core_contract.CoreServiceKind.startup_order(kind)
+    if state.highest_ready_order < order {
+        fail .ServiceNotReady
+    }
+    true
+}

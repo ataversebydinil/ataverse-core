@@ -1,0 +1,76 @@
+namespace ataverse_core.orchestration_contract
+
+pub const KARMA_SERVER_CONTRACT_VERSION: str = "karma.server.v2"
+pub const TECHNE_ORCHESTRATION_PIPELINE_VERSION: str = "techne.klev.beta.karma.v1"
+
+@derive(Copy, Eq, Show)
+pub enum OrchestrationStage {
+    KlevDecompose
+    MyceliumBetaEnqueue
+    KarmaClientDispatch
+    TechneReassemble
+}
+
+pub fn OrchestrationStage.order(stage: OrchestrationStage) -> u8 {
+    match stage {
+        .KlevDecompose => 1
+        .MyceliumBetaEnqueue => 2
+        .KarmaClientDispatch => 3
+        .TechneReassemble => 4
+    }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c >= 65u32 && c <= 90u32 {
+            out.push_char(std.text.Char(c + 32u32))
+        } else {
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+pub fn normalize_runtime_language(raw: str) -> str {
+    let lower = ascii_lower(raw.trim())
+    if lower == "js" || lower == "javascript" || lower == "node" || lower == "nodejs" || lower == "acorn" {
+        return "javascript"
+    }
+    if lower == "py" || lower == "python" || lower == "python3" {
+        return "python"
+    }
+    if lower == "blood" || lower == "blood-techne-worker" {
+        return "blood"
+    }
+    if lower == "ts" || lower == "typescript" {
+        return "typescript"
+    }
+    lower
+}
+
+@derive(Show)
+pub struct KarmaSiteLanguageAnnouncement {
+    pub site_id: str
+    pub server_id: str
+    pub contract_version: str
+    pub supported_languages: Vec<str>
+    pub provider_id: str
+}
+
+pub fn KarmaSiteLanguageAnnouncement.supports(
+    announcement: KarmaSiteLanguageAnnouncement,
+    runtime: str,
+) -> bool {
+    let want = normalize_runtime_language(runtime)
+    if want.is_empty() {
+        return false
+    }
+    for i in 0..announcement.supported_languages.len() {
+        let lang = normalize_runtime_language(announcement.supported_languages[i])
+        if lang == want || lang == "*" {
+            return true
+        }
+    }
+    false
+}

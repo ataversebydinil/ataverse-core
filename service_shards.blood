@@ -1,0 +1,161 @@
+namespace ataverse_core.service_shards
+
+@derive(Copy, Eq, Show)
+pub enum ServiceShardKind {
+    HydraStorage
+    IndraModel
+    AgoraConversation
+    KarmaComputeSite
+}
+
+@derive(Copy, Eq, Show)
+pub enum ShardError {
+    EmptyServiceId
+    EmptyShardId
+    EmptyProviderId
+    EmptyModelId
+    SecretLikeIdentifier
+    DuplicateShard
+    ShardNotFound
+}
+
+pub fn ServiceShardKind.key(kind: ServiceShardKind) -> str {
+    match kind {
+        .HydraStorage => "hydra.storage"
+        .IndraModel => "indra.model"
+        .AgoraConversation => "agora.conversation"
+        .KarmaComputeSite => "karma.compute_site"
+    }
+}
+
+priv fn looks_secret_like(value: str) -> bool {
+    value.starts_with("ghp_")
+        || value.starts_with("github_pat_")
+        || value.starts_with("sk-")
+        || value.starts_with("AKIA")
+        || value.starts_with("ya29.")
+}
+
+/// Canonical secret-free shard reference across Hydra, Indra, Agora, and Karma.
+@derive(Show)
+pub struct ServiceShardRef {
+    pub service_id: str
+    pub shard_id: str
+    pub kind: ServiceShardKind
+}
+
+pub fn ServiceShardRef.create(
+    service_id: str,
+    shard_id: str,
+    kind: ServiceShardKind,
+) -> ServiceShardRef fails { ShardError } {
+    let svc = service_id.trim()
+    let sid = shard_id.trim()
+    if svc.is_empty() {
+        fail .EmptyServiceId
+    }
+    if sid.is_empty() {
+        fail .EmptyShardId
+    }
+    if looks_secret_like(svc) || looks_secret_like(sid) {
+        fail .SecretLikeIdentifier
+    }
+    ServiceShardRef {
+        service_id: svc.clone()
+        shard_id: sid.clone()
+        kind: kind
+    }
+}
+
+/// Canonical Indra model shard key:
+/// - `${provider_id}:${instance_id}:${model_id}` when instance_id is non-empty
+/// - `${provider_id}:${model_id}` otherwise
+pub fn indra_model_shard_key(
+    provider_id: str,
+    instance_id: str,
+    model_id: str,
+) -> str fails { ShardError } {
+    let prov = provider_id.trim()
+    let inst = instance_id.trim()
+    let model = model_id.trim()
+    if prov.is_empty() {
+        fail .EmptyProviderId
+    }
+    if model.is_empty() {
+        fail .EmptyModelId
+    }
+    if inst.is_empty() {
+        return "${prov}:${model}"
+    }
+    "${prov}:${inst}:${model}"
+}
+
+@derive(Show)
+pub struct ShardRegistry {
+    pub shards: Vec<ServiceShardRef>
+    pub karma_sites: Vec<ataverse_core.orchestration_contract.KarmaSiteLanguageAnnouncement>
+}
+
+pub fn ShardRegistry.empty() -> ShardRegistry {
+    let shards: Vec<ServiceShardRef> = Vec.new()
+    let sites: Vec<ataverse_core.orchestration_contract.KarmaSiteLanguageAnnouncement> = Vec.new()
+    ShardRegistry {
+        shards: move shards
+        karma_sites: move sites
+    }
+}
+
+pub fn ShardRegistry.register_shard(
+    mut reg: ShardRegistry,
+    move shard: ServiceShardRef,
+) -> () fails { ShardError } {
+    for i in 0..reg.shards.len() {
+        if reg.shards[i].service_id == shard.service_id
+            && reg.shards[i].shard_id == shard.shard_id
+        {
+            fail .DuplicateShard
+        }
+    }
+    reg.shards.push(move shard)
+}
+
+pub fn ShardRegistry.contains_shard(
+    reg: ShardRegistry,
+    service_id: str,
+    shard_id: str,
+) -> bool {
+    for i in 0..reg.shards.len() {
+        if reg.shards[i].service_id == service_id && reg.shards[i].shard_id == shard_id {
+            return true
+        }
+    }
+    false
+}
+
+pub fn ShardRegistry.register_karma_site(
+    mut reg: ShardRegistry,
+    move announcement: ataverse_core.orchestration_contract.KarmaSiteLanguageAnnouncement,
+) -> () fails { ShardError } {
+    let shard = ServiceShardRef.create("karma", announcement.site_id, .KarmaComputeSite)?
+    reg.register_shard(move shard)?
+    reg.karma_sites.push(move announcement)
+}
+
+pub fn ShardRegistry.find_karma_server_for_language(
+    reg: ShardRegistry,
+    runtime: str,
+) -> str fails { ShardError } {
+    for i in 0..reg.karma_sites.len() {
+        if ataverse_core.orchestration_contract.KarmaSiteLanguageAnnouncement.supports(
+            reg.karma_sites[i],
+            runtime,
+        ) {
+            return reg.karma_sites[i].server_id.clone()
+        }
+    }
+    fail .ShardNotFound
+}
+
+pub fn ShardRegistry.shard_count(reg: ShardRegistry) -> u64 {
+    reg.shards.len()
+}

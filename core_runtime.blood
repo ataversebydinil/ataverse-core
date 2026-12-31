@@ -1,0 +1,86 @@
+namespace ataverse_core.core_runtime
+
+@derive(Show)
+pub struct AtaverseCoreRuntime {
+    pub identity: ataverse_core.core_contract.CoreIdentity
+    pub bootstrap: ataverse_core.service_registry.CoreBootstrapState
+    pub shards: ataverse_core.service_shards.ShardRegistry
+    pub mcp_auth: ataverse_core.google_mcp_auth.GoogleMcpAccessStore
+}
+
+pub fn AtaverseCoreRuntime.create(
+    move identity: ataverse_core.core_contract.CoreIdentity,
+) -> AtaverseCoreRuntime {
+    AtaverseCoreRuntime {
+        identity: move identity
+        bootstrap: ataverse_core.service_registry.CoreBootstrapState.initial()
+        shards: ataverse_core.service_shards.ShardRegistry.empty()
+        mcp_auth: ataverse_core.google_mcp_auth.GoogleMcpAccessStore.empty()
+    }
+}
+
+/// Boot all 13 canonical ATAVERSE services in strict dependency order:
+/// Pandora -> Mycelium -> Hydra -> Gaia -> Acorn -> Karma -> Poseidon ->
+/// Indra -> Ferna -> Christos -> Klev -> Techne -> Agora.
+pub fn AtaverseCoreRuntime.bootstrap_all(
+    mut rt: AtaverseCoreRuntime,
+) -> () fails { ataverse_core.service_registry.RegistryError } {
+    let s = ataverse_core.service_registry.CoreBootstrapState.initial()
+    let s1 = ataverse_core.service_registry.CoreBootstrapState.start_next(s, .Pandora)?
+    let s2 = ataverse_core.service_registry.CoreBootstrapState.start_next(s1, .Mycelium)?
+    let s3 = ataverse_core.service_registry.CoreBootstrapState.start_next(s2, .Hydra)?
+    let s4 = ataverse_core.service_registry.CoreBootstrapState.start_next(s3, .Gaia)?
+    let s5 = ataverse_core.service_registry.CoreBootstrapState.start_next(s4, .Acorn)?
+    let s6 = ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Karma)?
+    let s7 = ataverse_core.service_registry.CoreBootstrapState.start_next(s6, .Poseidon)?
+    let s8 = ataverse_core.service_registry.CoreBootstrapState.start_next(s7, .Indra)?
+    let s9 = ataverse_core.service_registry.CoreBootstrapState.start_next(s8, .Ferna)?
+    let s10 = ataverse_core.service_registry.CoreBootstrapState.start_next(s9, .Christos)?
+    let s11 = ataverse_core.service_registry.CoreBootstrapState.start_next(s10, .Klev)?
+    let s12 = ataverse_core.service_registry.CoreBootstrapState.start_next(s11, .Techne)?
+    let s13 = ataverse_core.service_registry.CoreBootstrapState.start_next(s12, .Agora)?
+    rt.bootstrap = s13
+}
+
+pub fn AtaverseCoreRuntime.is_ready(rt: AtaverseCoreRuntime) -> bool {
+    ataverse_core.service_registry.CoreBootstrapState.is_complete(rt.bootstrap)
+}
+
+priv fn auth_error_code(err: ataverse_core.google_mcp_auth.AuthError) -> str {
+    match err {
+        .AccessRevoked => "MCP_ACCESS_REVOKED"
+        .GrantExpired => "MCP_GRANT_EXPIRED"
+        .InsufficientScope => "MCP_INSUFFICIENT_SCOPE"
+        .NotApproved => "MCP_GOOGLE_NOT_APPROVED"
+        .EmailNotVerified => "MCP_EMAIL_NOT_VERIFIED"
+        _ => "MCP_AUTH_REJECTED"
+    }
+}
+
+/// Dispatch an incoming ATAX MCP host request through:
+/// 1. 13-service bootstrap readiness gate
+/// 2. Google account approval & scope authorization gate (`GoogleMcpAccessStore`)
+/// 3. Canonical service routing response
+pub fn AtaverseCoreRuntime.dispatch_mcp_request(
+    rt: AtaverseCoreRuntime,
+    req: ataverse_core.host_abi.HostRequest,
+    required_scope: ataverse_core.google_mcp_auth.McpAccessScope,
+    now_ms: u64,
+) -> ataverse_core.host_abi.HostResponse {
+    if !rt.is_ready() {
+        return ataverse_core.host_abi.HostResponse.rejected(req.request_id, "CORE_NOT_READY")
+    }
+    let grant_res = try ataverse_core.google_mcp_auth.GoogleMcpAccessStore.authorize_mcp_call(
+        rt.mcp_auth,
+        req.principal_id,
+        required_scope,
+        now_ms,
+    )
+    match grant_res {
+        .Err(e) => ataverse_core.host_abi.HostResponse.rejected(req.request_id, auth_error_code(e))
+        .Ok(grant_id) => {
+            let payload = "{\"ok\":true,\"grant_id\":\"${grant_id}\",\"service\":\"${req.service_key}\",\"operation\":\"${req.operation}\",\"working_brain_id\":\"${req.working_brain_id}\"}"
+            ataverse_core.host_abi.HostResponse.ok(req.request_id, payload)
+        }
+    }
+}

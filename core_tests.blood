@@ -25,17 +25,33 @@ test "host request enforces explicit working brain and principal" {
     assert resp.status == .Ok
 }
 
-test "bootstrap enforces canonical 9-service startup order" {
+test "bootstrap enforces canonical eleven-service startup order" {
     let s0 = ataverse_core.service_registry.CoreBootstrapState.initial()
     let s1 = ataverse_core.service_registry.CoreBootstrapState.start_next(s0, .Pandora)?
     let s2 = ataverse_core.service_registry.CoreBootstrapState.start_next(s1, .Mycelium)?
     let s3 = ataverse_core.service_registry.CoreBootstrapState.start_next(s2, .Hydra)?
     let s4 = ataverse_core.service_registry.CoreBootstrapState.start_next(s3, .Gaia)?
     let s5 = ataverse_core.service_registry.CoreBootstrapState.start_next(s4, .Karma)?
-    let s6 = ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Ferna)?
-    let s7 = ataverse_core.service_registry.CoreBootstrapState.start_next(s6, .Christos)?
-    let s8 = ataverse_core.service_registry.CoreBootstrapState.start_next(s7, .Techne)?
-    let s9 = ataverse_core.service_registry.CoreBootstrapState.start_next(s8, .Agora)?
-    assert ataverse_core.service_registry.CoreBootstrapState.is_complete(s9)
-    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s9, .Agora)?
+    let s6 = ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Poseidon)?
+    let s7 = ataverse_core.service_registry.CoreBootstrapState.start_next(s6, .Indra)?
+    let s8 = ataverse_core.service_registry.CoreBootstrapState.start_next(s7, .Ferna)?
+    let s9 = ataverse_core.service_registry.CoreBootstrapState.start_next(s8, .Christos)?
+    let s10 = ataverse_core.service_registry.CoreBootstrapState.start_next(s9, .Techne)?
+    let s11 = ataverse_core.service_registry.CoreBootstrapState.start_next(s10, .Agora)?
+    assert ataverse_core.service_registry.CoreBootstrapState.is_complete(s11)
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s11, .Agora)?
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s11, .Indra)?
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s11, .Poseidon)?
+}
+
+test "bootstrap rejects Indra before Poseidon" {
+    let s0 = ataverse_core.service_registry.CoreBootstrapState.initial()
+    let s1 = ataverse_core.service_registry.CoreBootstrapState.start_next(s0, .Pandora)?
+    let s2 = ataverse_core.service_registry.CoreBootstrapState.start_next(s1, .Mycelium)?
+    let s3 = ataverse_core.service_registry.CoreBootstrapState.start_next(s2, .Hydra)?
+    let s4 = ataverse_core.service_registry.CoreBootstrapState.start_next(s3, .Gaia)?
+    let s5 = ataverse_core.service_registry.CoreBootstrapState.start_next(s4, .Karma)?
+    let s6 = ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Poseidon)?
+    let bad = try ataverse_core.service_registry.CoreBootstrapState.start_next(s6, .Ferna)
+    assert bad is .Err(_)
 }

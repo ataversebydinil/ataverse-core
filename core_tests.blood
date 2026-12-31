@@ -51,7 +51,6 @@ test "bootstrap rejects Indra before Poseidon" {
     let s3 = ataverse_core.service_registry.CoreBootstrapState.start_next(s2, .Hydra)?
     let s4 = ataverse_core.service_registry.CoreBootstrapState.start_next(s3, .Gaia)?
     let s5 = ataverse_core.service_registry.CoreBootstrapState.start_next(s4, .Karma)?
-    let s6 = ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Poseidon)?
-    let bad = try ataverse_core.service_registry.CoreBootstrapState.start_next(s6, .Ferna)
+    let bad = try ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Indra)
     assert bad is .Err(_)
 }

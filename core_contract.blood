@@ -22,11 +22,13 @@ pub enum CoreServiceKind {
     Mycelium
     Hydra
     Gaia
+    Acorn
     Karma
     Poseidon
     Indra
     Ferna
     Christos
+    Klev
     Techne
     Agora
 }
@@ -76,11 +78,13 @@ pub fn CoreServiceKind.key(kind: CoreServiceKind) -> str {
         .Mycelium => "mycelium"
         .Hydra => "hydra"
         .Gaia => "gaia"
+        .Acorn => "acorn"
         .Karma => "karma"
         .Poseidon => "poseidon"
         .Indra => "indra"
         .Ferna => "ferna"
         .Christos => "christos"
+        .Klev => "klev"
         .Techne => "techne"
         .Agora => "agora"
     }
@@ -92,12 +96,14 @@ pub fn CoreServiceKind.startup_order(kind: CoreServiceKind) -> u8 {
         .Mycelium => 2
         .Hydra => 3
         .Gaia => 4
-        .Karma => 5
-        .Poseidon => 6
-        .Indra => 7
-        .Ferna => 8
-        .Christos => 9
-        .Techne => 10
-        .Agora => 11
+        .Acorn => 5
+        .Karma => 6
+        .Poseidon => 7
+        .Indra => 8
+        .Ferna => 9
+        .Christos => 10
+        .Klev => 11
+        .Techne => 12
+        .Agora => 13
     }
 }

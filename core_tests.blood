@@ -1,0 +1,41 @@
+namespace ataverse_core.core_tests
+
+test "core identity validates required fields" {
+    let id = ataverse_core.core_contract.CoreIdentity.create(
+        "ataverse-core",
+        "0.1.0",
+        "atax.v4",
+        .CloudflareWorker
+    )?
+    assert id.app_id == "ataverse-core"
+    assert id.protocol_version == "atax.v4"
+}
+
+test "host request enforces explicit working brain and principal" {
+    let req = ataverse_core.host_abi.HostRequest.create(
+        "req-001",
+        "principal-1",
+        "working-ipw9ev1q",
+        "techne",
+        "workflow.execute",
+        "{}"
+    )?
+    assert req.working_brain_id == "working-ipw9ev1q"
+    let resp = ataverse_core.host_abi.HostResponse.ok(req.request_id, "{\"ok\":true}")
+    assert resp.status == .Ok
+}
+
+test "bootstrap enforces canonical 9-service startup order" {
+    let s0 = ataverse_core.service_registry.CoreBootstrapState.initial()
+    let s1 = ataverse_core.service_registry.CoreBootstrapState.start_next(s0, .Pandora)?
+    let s2 = ataverse_core.service_registry.CoreBootstrapState.start_next(s1, .Mycelium)?
+    let s3 = ataverse_core.service_registry.CoreBootstrapState.start_next(s2, .Hydra)?
+    let s4 = ataverse_core.service_registry.CoreBootstrapState.start_next(s3, .Gaia)?
+    let s5 = ataverse_core.service_registry.CoreBootstrapState.start_next(s4, .Karma)?
+    let s6 = ataverse_core.service_registry.CoreBootstrapState.start_next(s5, .Ferna)?
+    let s7 = ataverse_core.service_registry.CoreBootstrapState.start_next(s6, .Christos)?
+    let s8 = ataverse_core.service_registry.CoreBootstrapState.start_next(s7, .Techne)?
+    let s9 = ataverse_core.service_registry.CoreBootstrapState.start_next(s8, .Agora)?
+    assert ataverse_core.service_registry.CoreBootstrapState.is_complete(s9)
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s9, .Agora)?
+}

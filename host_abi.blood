@@ -1,0 +1,82 @@
+namespace ataverse_core.host_abi
+
+@derive(Copy, Eq, Show)
+pub enum HostAbiError {
+    EmptyRequestId
+    EmptyPrincipalId
+    EmptyWorkingBrainId
+    EmptyOperation
+}
+
+@derive(Copy, Eq, Show)
+pub enum ResponseStatus {
+    Ok
+    Rejected
+    Failed
+}
+
+@derive(Show)
+pub struct HostRequest {
+    pub request_id: str
+    pub principal_id: str
+    pub working_brain_id: str
+    pub service_key: str
+    pub operation: str
+    pub payload_json: str
+}
+
+@derive(Show)
+pub struct HostResponse {
+    pub request_id: str
+    pub status: ResponseStatus
+    pub error_code: str
+    pub payload_json: str
+}
+
+pub fn HostRequest.create(
+    request_id: str,
+    principal_id: str,
+    working_brain_id: str,
+    service_key: str,
+    operation: str,
+    payload_json: str
+) -> HostRequest fails { HostAbiError } {
+    if request_id.trim().is_empty() {
+        fail .EmptyRequestId
+    }
+    if principal_id.trim().is_empty() {
+        fail .EmptyPrincipalId
+    }
+    if working_brain_id.trim().is_empty() {
+        fail .EmptyWorkingBrainId
+    }
+    if operation.trim().is_empty() {
+        fail .EmptyOperation
+    }
+    HostRequest {
+        request_id: request_id.clone()
+        principal_id: principal_id.clone()
+        working_brain_id: working_brain_id.clone()
+        service_key: service_key.clone()
+        operation: operation.clone()
+        payload_json: payload_json.clone()
+    }
+}
+
+pub fn HostResponse.ok(request_id: str, payload_json: str) -> HostResponse {
+    HostResponse {
+        request_id: request_id.clone()
+        status: .Ok
+        error_code: ""
+        payload_json: payload_json.clone()
+    }
+}
+
+pub fn HostResponse.rejected(request_id: str, error_code: str) -> HostResponse {
+    HostResponse {
+        request_id: request_id.clone()
+        status: .Rejected
+        error_code: error_code.clone()
+        payload_json: "{}"
+    }
+}

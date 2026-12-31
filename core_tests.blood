@@ -83,3 +83,211 @@ test "karma server language announcement normalizes aliases and enforces capabil
     assert ataverse_core.orchestration_contract.OrchestrationStage.order(.KlevDecompose) == 1
     assert ataverse_core.orchestration_contract.OrchestrationStage.order(.TechneReassemble) == 4
 }
+
+test "service shards enforce canonical Indra keys and secret-free refs" {
+    let k1 = ataverse_core.service_shards.indra_model_shard_key("google", "prod-us", "gemini-2.5-pro")?
+    assert k1 == "google:prod-us:gemini-2.5-pro"
+    let k2 = ataverse_core.service_shards.indra_model_shard_key("openai", "", "gpt-4o")?
+    assert k2 == "openai:gpt-4o"
+
+    let secret_ref = try ataverse_core.service_shards.ServiceShardRef.create(
+        "hydra",
+        "ghp_12345678901234567890",
+        .HydraStorage,
+    )
+    assert secret_ref is .Err(_)
+
+    let reg = ataverse_core.service_shards.ShardRegistry.empty()
+    let hydra = ataverse_core.service_shards.ServiceShardRef.create("hydra", "folder-a:head-1", .HydraStorage)?
+    let agora = ataverse_core.service_shards.ServiceShardRef.create("agora", "conv-42", .AgoraConversation)?
+    reg.register_shard(move hydra)?
+    reg.register_shard(move agora)?
+
+    let js_langs: Vec<str> = Vec.new()
+    js_langs.push("acorn")
+    let site = ataverse_core.orchestration_contract.KarmaSiteLanguageAnnouncement {
+        site_id: "site-daytona-js"
+        server_id: "karma-srv-daytona"
+        contract_version: ataverse_core.orchestration_contract.KARMA_SERVER_CONTRACT_VERSION
+        supported_languages: move js_langs
+        provider_id: "daytona"
+    }
+    reg.register_karma_site(move site)?
+    assert reg.shard_count() == 3
+    assert reg.contains_shard("agora", "conv-42")
+    let srv = reg.find_karma_server_for_language("js")?
+    assert srv == "karma-srv-daytona"
+    let miss = try reg.find_karma_server_for_language("python")
+    assert miss is .Err(_)
+}
+
+test "google remote login approval flow gates ATAX MCP server access end-to-end" {
+    let id = ataverse_core.core_contract.CoreIdentity.create(
+        "ataverse-core",
+        "0.2.0",
+        "atax.v4",
+        .CloudflareWorker,
+    )?
+    let rt = ataverse_core.core_runtime.AtaverseCoreRuntime.create(move id)
+
+    // Before bootstrap completes, MCP dispatch must fail closed with CORE_NOT_READY.
+    let req0 = ataverse_core.host_abi.HostRequest.create(
+        "req-boot-0",
+        "google-sub-101",
+        "working-ipw9ev1q",
+        "techne",
+        "workflow.execute",
+        "{}",
+    )?
+    let r0 = rt.dispatch_mcp_request(req0, .McpWorkflowExecute, 1000u64)
+    assert r0.status == .Rejected
+    assert r0.error_code == "CORE_NOT_READY"
+
+    rt.bootstrap_all()?
+    assert rt.is_ready()
+
+    // Unverified Google email must be rejected at identity boundary.
+    let bad_id = try ataverse_core.google_mcp_auth.GoogleIdentity.create(
+        "google-sub-101",
+        "alice@example.com",
+        false,
+        "Alice",
+        "example.com",
+    )
+    assert bad_id is .Err(_)
+
+    // Step 1: Remote user logs in with verified Google account and requests approval from CloudflareApp.
+    let alice = ataverse_core.google_mcp_auth.GoogleIdentity.create(
+        "google-sub-101",
+        "Alice@Example.com",
+        true,
+        "Alice",
+        "example.com",
+    )?
+    assert alice.email == "alice@example.com"
+    rt.mcp_auth.submit_approval_request(
+        "apr-001",
+        alice,
+        "remote-linux-01",
+        "linux",
+        .CloudflareApp,
+        .McpWorkflowExecute,
+        1000u64,
+    )?
+    assert rt.mcp_auth.pending_count() == 1
+
+    // While Pending, MCP calls MUST fail closed with MCP_GOOGLE_NOT_APPROVED.
+    let req_pending = ataverse_core.host_abi.HostRequest.create(
+        "req-pending",
+        "google-sub-101",
+        "working-ipw9ev1q",
+        "techne",
+        "workflow.execute",
+        "{}",
+    )?
+    let resp_pending = rt.dispatch_mcp_request(req_pending, .McpWorkflowExecute, 1500u64)
+    assert resp_pending.status == .Rejected
+    assert resp_pending.error_code == "MCP_GOOGLE_NOT_APPROVED"
+
+    // Step 2: CloudflareApp / AtaxMain admin approves the request with 60s TTL.
+    rt.mcp_auth.approve_request(
+        "apr-001",
+        "admin-dinil",
+        "grant-001",
+        2000u64,
+        60000u64,
+    )?
+    assert rt.mcp_auth.pending_count() == 0
+
+    // Step 3: Approved Google account can now use the ATAX MCP server within granted scope.
+    let req_ok = ataverse_core.host_abi.HostRequest.create(
+        "req-ok",
+        "google-sub-101",
+        "working-ipw9ev1q",
+        "techne",
+        "workflow.execute",
+        "{}",
+    )?
+    let resp_ok = rt.dispatch_mcp_request(req_ok, .McpWorkflowExecute, 3000u64)
+    assert resp_ok.status == .Ok
+
+    // Escalation beyond granted scope (McpAdmin) must be rejected.
+    let req_admin = ataverse_core.host_abi.HostRequest.create(
+        "req-admin",
+        "google-sub-101",
+        "working-ipw9ev1q",
+        "pandora",
+        "admin.rotate",
+        "{}",
+    )?
+    let resp_admin = rt.dispatch_mcp_request(req_admin, .McpAdmin, 3000u64)
+    assert resp_admin.status == .Rejected
+    assert resp_admin.error_code == "MCP_INSUFFICIENT_SCOPE"
+
+    // After TTL expiry, MCP calls must be rejected with MCP_GRANT_EXPIRED.
+    let req_exp = ataverse_core.host_abi.HostRequest.create(
+        "req-exp",
+        "google-sub-101",
+        "working-ipw9ev1q",
+        "techne",
+        "workflow.execute",
+        "{}",
+    )?
+    let resp_exp = rt.dispatch_mcp_request(req_exp, .McpWorkflowExecute, 65000u64)
+    assert resp_exp.status == .Rejected
+    assert resp_exp.error_code == "MCP_GRANT_EXPIRED"
+
+    // Revoking the Google account immediately blocks MCP access even inside TTL.
+    let revoked = rt.mcp_auth.revoke_google_account(
+        "google-sub-101",
+        "admin-dinil",
+        "device lost",
+        4000u64,
+    )?
+    assert revoked == 1
+    let req_rev = ataverse_core.host_abi.HostRequest.create(
+        "req-rev",
+        "google-sub-101",
+        "working-ipw9ev1q",
+        "techne",
+        "workflow.execute",
+        "{}",
+    )?
+    let resp_rev = rt.dispatch_mcp_request(req_rev, .McpWorkflowExecute, 5000u64)
+    assert resp_rev.status == .Rejected
+    assert resp_rev.error_code == "MCP_ACCESS_REVOKED"
+}
+
+test "denied Google approval request never grants MCP access" {
+    let store = ataverse_core.google_mcp_auth.GoogleMcpAccessStore.empty()
+    let bob = ataverse_core.google_mcp_auth.GoogleIdentity.create(
+        "google-sub-202",
+        "bob@example.com",
+        true,
+        "Bob",
+        "example.com",
+    )?
+    store.submit_approval_request(
+        "apr-deny-1",
+        bob,
+        "remote-macos-02",
+        "macos",
+        .AtaxMain,
+        .McpRead,
+        1000u64,
+    )?
+    store.deny_request("apr-deny-1", "admin-dinil", "unrecognized machine", 2000u64)?
+    let auth = try store.authorize_mcp_call("google-sub-202", .McpRead, 2500u64)
+    assert auth is .Err(_)
+    let reapprove = try store.approve_request("apr-deny-1", "admin-dinil", "grant-x", 3000u64, 60000u64)
+    assert reapprove is .Err(_)
+}
+
+test "property: unapproved Google accounts never pass MCP authorization" (seed: u64, mut random: std.Tape) {
+    let store = ataverse_core.google_mcp_auth.GoogleMcpAccessStore.empty()
+    let suffix = random.pick(100000)
+    let sub = "google-sub-${suffix}"
+    let now = random.pick(1000000)
+    let res = try store.authorize_mcp_call(sub, .McpRead, now)
+    assert res is .Err(_)
+}

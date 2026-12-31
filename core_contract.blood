@@ -23,6 +23,8 @@ pub enum CoreServiceKind {
     Hydra
     Gaia
     Karma
+    Poseidon
+    Indra
     Ferna
     Christos
     Techne
@@ -75,6 +77,8 @@ pub fn CoreServiceKind.key(kind: CoreServiceKind) -> str {
         .Hydra => "hydra"
         .Gaia => "gaia"
         .Karma => "karma"
+        .Poseidon => "poseidon"
+        .Indra => "indra"
         .Ferna => "ferna"
         .Christos => "christos"
         .Techne => "techne"
@@ -89,9 +93,11 @@ pub fn CoreServiceKind.startup_order(kind: CoreServiceKind) -> u8 {
         .Hydra => 3
         .Gaia => 4
         .Karma => 5
-        .Ferna => 6
-        .Christos => 7
-        .Techne => 8
-        .Agora => 9
+        .Poseidon => 6
+        .Indra => 7
+        .Ferna => 8
+        .Christos => 9
+        .Techne => 10
+        .Agora => 11
     }
 }

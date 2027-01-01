@@ -170,7 +170,7 @@ impl ataverse_core.workflow_dispatch.TechneWorkflowDispatcher for CoreTechneWork
                 run_id: run_id.clone()
                 workflow_id: "wf_active"
                 domain: dispatcher.domain
-                status: status
+                status: status.clone()
                 grant_id: grant_id.clone()
                 checkpoint_count: 1u64
             })

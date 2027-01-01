@@ -209,7 +209,8 @@ test "google remote login approval flow gates ATAX MCP server access end-to-end"
         "{}",
     )?
     let resp_ok = rt.dispatch_mcp_request(req_ok, .McpWorkflowExecute, 3000u64)
-    assert resp_ok.status == .Ok
+    assert resp_ok.status == .Rejected
+    assert resp_ok.error_code == "WORKFLOW_DISPATCHER_REQUIRED"
 
     // Escalation beyond granted scope (McpAdmin) must be rejected.
     let req_admin = ataverse_core.host_abi.HostRequest.create(

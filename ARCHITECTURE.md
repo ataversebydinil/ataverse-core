@@ -34,7 +34,7 @@ Techne is the single MCP execution surface for Ataverse. MCP clients should expr
 - Workflow drafts must be validated by Techne before persistence. Clarification questions and suggested changes are returned to the client; saving or executing side-effecting nodes remains subject to the appropriate explicit approval.
 - Ataverse Cloud and every Ataverse Remote host must use this same boundary and shared Techne implementation. Platform-specific hosts must not expose parallel direct-capability MCP tools.
 - The separately approved Cloud-to-running-Remote direct MCP connection remains supported as a transport/session capability; it is not a substitute for workflow composition and does not expose arbitrary module capabilities through the Cloud MCP surface.
-- Remote-local execution must bind the same Techne workflow engine to an on-device executor and bypass cloud decomposition only. A host must not report a local workflow as completed merely because its node list was counted.
+- Remote-local execution must bind the same Techne workflow engine to an on-device executor and bypass cloud decomposition only. `remote_workflow_executor.blood` defines that adapter contract; the legacy plan-counting helper fails closed until a real adapter is supplied. A host must not report a local workflow as completed merely because its node list was counted.
 
 The existing `AtaverseCoreRuntime.dispatch_mcp_request` is an authorization-envelope operation, not a Techne service dispatcher. New host integrations should use `dispatch_mcp_workflow` with a concrete `TechneWorkflowDispatcher` adapter.
 
@@ -71,7 +71,8 @@ Poseidon is independently deployable on local computers, GPU hosts, ATAX Remote 
 - `host_abi.blood` — Stable host request/response envelope and boundary validation.
 - `service_registry.blood` — Canonical thirteen-service dependency-ordered bootstrap registry.
 - `workflow_dispatch.blood` — Shared workflow-only MCP authorization and dispatch contract.
-- `workflow_dispatch_tests.blood` — Workflow-operation allowlist tests.
+- `workflow_dispatch_tests.blood` — Workflow-operation allowlist and scope-mapping tests.
+- `remote_workflow_executor.blood` — Host adapter contract for real on-device execution through the shared Techne engine, without cloud decomposition.
 - `core_tests.blood` — Unit and negative-path verification contracts.
 - Service implementations and domain contracts remain in their dedicated KloksBLOOD modules; the core registry does not duplicate them.
 

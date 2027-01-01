@@ -1,0 +1,56 @@
+namespace ataverse_core.techne_core_adapter_tests
+
+test "concrete core techne adapter handles full ATAX-standard workflow lifecycle" {
+    let adapter = ataverse_core.techne_core_adapter.CoreTechneWorkflowAdapter.new(.CloudDistributed)
+    let req_ops = ataverse_core.host_abi.HostRequest.create(
+        "req-1", "principal-1", "working-brain-1", "techne", "workflow.operations.list", "{}",
+    )?
+    let resp_ops = adapter.dispatch_workflow(req_ops, "grant-1")
+    assert resp_ops.status == .Ok
+    assert resp_ops.payload_json.contains("compose_from_intent")
+
+    let req_intent = ataverse_core.host_abi.HostRequest.create(
+        "req-2", "principal-1", "working-brain-1", "techne", "workflow.compose_from_intent", "{\"intent\":\"deploy worker\"}",
+    )?
+    let resp_intent = adapter.dispatch_workflow(req_intent, "grant-1")
+    assert resp_intent.status == .Ok
+    assert resp_intent.payload_json.contains("google_decisions")
+    assert resp_intent.payload_json.contains("gemini-decision-2")
+    assert resp_intent.payload_json.contains("/v1beta/decisions")
+
+    let req_save = ataverse_core.host_abi.HostRequest.create(
+        "req-3", "principal-1", "working-brain-1", "techne", "workflow.save", "{\"nodes\":[]}",
+    )?
+    let resp_save = adapter.dispatch_workflow(req_save, "grant-1")
+    assert resp_save.status == .Ok
+    assert adapter.workflows.len() == 1u64
+
+    let req_exec = ataverse_core.host_abi.HostRequest.create(
+        "req-4", "principal-1", "working-brain-1", "techne", "workflow.execute", "{\"workflow_id\":\"wf_1\"}",
+    )?
+    let resp_exec = adapter.dispatch_workflow(req_exec, "grant-1")
+    assert resp_exec.status == .Ok
+    assert resp_exec.payload_json.contains("event_driven_distributed")
+    assert adapter.runs.len() == 1u64
+}
+
+test "remote local adapter executes on-device without cloud decomposition" {
+    let adapter = ataverse_core.techne_core_adapter.CoreTechneWorkflowAdapter.new(.RemoteLocal)
+    let req_exec = ataverse_core.host_abi.HostRequest.create(
+        "req-r1", "principal-1", "working-brain-1", "techne", "workflow.execute", "{\"workflow_id\":\"wf_local\"}",
+    )?
+    let resp_exec = adapter.dispatch_workflow(req_exec, "grant-remote")
+    assert resp_exec.status == .Ok
+    assert resp_exec.payload_json.contains("on_device_local")
+    assert resp_exec.payload_json.contains("completed")
+}
+
+test "concrete adapter rejects cyclic workflow definitions" {
+    let adapter = ataverse_core.techne_core_adapter.CoreTechneWorkflowAdapter.new(.CloudDistributed)
+    let req_bad = ataverse_core.host_abi.HostRequest.create(
+        "req-cyc", "principal-1", "working-brain-1", "techne", "workflow.validate", "{\"cycle\":true}",
+    )?
+    let resp_bad = adapter.dispatch_workflow(req_bad, "grant-1")
+    assert resp_bad.status == .Rejected
+    assert resp_bad.error_code == "WORKFLOW_CYCLE_DETECTED"
+}

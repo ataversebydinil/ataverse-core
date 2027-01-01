@@ -118,7 +118,7 @@ pub fn default_remote_capabilities(platform: DevicePlatform) -> DeviceControlCap
 }
 
 pub fn execute_local_workflow(
-    plan: LocalWorkflowPlan,
+    move plan: LocalWorkflowPlan,
     caps: DeviceControlCapabilities,
 ) -> LocalWorkflowReceipt {
     if !caps.local_workflow_engine {
@@ -193,7 +193,7 @@ test "on-device workflow executes locally without supabase ledger decomposition"
         max_nodes: 32
         steps: move steps
     }
-    let receipt = execute_local_workflow(plan, caps)
+    let receipt = execute_local_workflow(move plan, caps)
     assert receipt.executed_on_device
     assert receipt.bypassed_supabase_ledger
     assert receipt.completed_steps == 2

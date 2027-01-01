@@ -176,7 +176,7 @@ pub fn can_establish_direct_mcp(session: DirectMcpSession, now_ms: u64) -> bool 
 
 test "on-device workflow executes locally without supabase ledger decomposition" {
     let caps = default_remote_capabilities(.Linux)
-    let mut steps: Vec<LocalWorkflowStep> = Vec.new()
+    let steps: Vec<LocalWorkflowStep> = Vec.new()
     steps.push(LocalWorkflowStep {
         step_id: "s1"
         kind: "device_control"

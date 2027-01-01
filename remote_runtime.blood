@@ -1,0 +1,228 @@
+namespace ataverse_core.remote_runtime
+
+pub const DIRECT_MCP_PROTOCOL_VERSION: str = "ataverse.remote.direct-mcp.v1"
+pub const LOCAL_WORKFLOW_EXECUTION_MODE: str = "on_device_direct"
+
+pub type LocalNodeBudget = u16 where self >= 1 && self <= 256
+
+@derive(Copy, Eq, Show)
+pub enum WorkflowExecutionMode {
+    OnDeviceDirect
+    CloudSupabaseLedger
+}
+
+@derive(Copy, Eq, Show)
+pub enum DevicePlatform {
+    MacOS
+    Linux
+    Android
+    IOS
+}
+
+@derive(Copy, Eq, Show)
+pub enum DirectTransportKind {
+    DirectHttp
+    DirectWebSocket
+    CloudRendezvousTunnel
+}
+
+@derive(Copy, Eq, Show)
+pub enum RemoteApprovalState {
+    Pending
+    Approved
+    Denied
+    Revoked
+}
+
+@derive(Copy, Eq, Show)
+pub struct DeviceControlCapabilities {
+    pub computer_control: bool
+    pub ui_automation: bool
+    pub shell_execution: bool
+    pub local_mcp_server: bool
+    pub local_workflow_engine: bool
+    pub workspace_sync: bool
+}
+
+@derive(Show)
+pub struct LocalWorkflowStep {
+    pub step_id: str
+    pub kind: str
+    pub uses_device_control: bool
+}
+
+@derive(Show)
+pub struct LocalWorkflowPlan {
+    pub workflow_id: str
+    pub mode: WorkflowExecutionMode
+    pub max_nodes: LocalNodeBudget
+    pub steps: Vec<LocalWorkflowStep>
+}
+
+@derive(Show)
+pub struct LocalWorkflowReceipt {
+    pub workflow_id: str
+    pub executed_on_device: bool
+    pub bypassed_supabase_ledger: bool
+    pub completed_steps: usize
+    pub status: str
+}
+
+@derive(Show)
+pub struct DirectMcpSession {
+    pub session_id: str
+    pub worker_id: str
+    pub client_id: str
+    pub endpoint_url: str
+    pub transport: DirectTransportKind
+    pub approval: RemoteApprovalState
+    pub issued_at_ms: u64
+    pub expires_at_ms: u64
+}
+
+pub fn default_remote_capabilities(platform: DevicePlatform) -> DeviceControlCapabilities {
+    match platform {
+        .MacOS => DeviceControlCapabilities {
+            computer_control: true
+            ui_automation: true
+            shell_execution: true
+            local_mcp_server: true
+            local_workflow_engine: true
+            workspace_sync: true
+        }
+        .Linux => DeviceControlCapabilities {
+            computer_control: true
+            ui_automation: true
+            shell_execution: true
+            local_mcp_server: true
+            local_workflow_engine: true
+            workspace_sync: true
+        }
+        .Android => DeviceControlCapabilities {
+            computer_control: true
+            ui_automation: true
+            shell_execution: true
+            local_mcp_server: true
+            local_workflow_engine: true
+            workspace_sync: true
+        }
+        .IOS => DeviceControlCapabilities {
+            computer_control: true
+            ui_automation: true
+            shell_execution: false
+            local_mcp_server: true
+            local_workflow_engine: true
+            workspace_sync: true
+        }
+    }
+}
+
+pub fn execute_local_workflow(
+    plan: LocalWorkflowPlan,
+    caps: DeviceControlCapabilities,
+) -> LocalWorkflowReceipt {
+    if !caps.local_workflow_engine {
+        return LocalWorkflowReceipt {
+            workflow_id: plan.workflow_id
+            executed_on_device: false
+            bypassed_supabase_ledger: false
+            completed_steps: 0
+            status: "rejected_local_engine_disabled"
+        }
+    }
+    match plan.mode {
+        .CloudSupabaseLedger => LocalWorkflowReceipt {
+            workflow_id: plan.workflow_id
+            executed_on_device: false
+            bypassed_supabase_ledger: false
+            completed_steps: 0
+            status: "delegated_to_cloud_ledger"
+        }
+        .OnDeviceDirect => {
+            let count = plan.steps.len()
+            for i in 0..count {
+                if plan.steps[i].uses_device_control && !caps.computer_control {
+                    return LocalWorkflowReceipt {
+                        workflow_id: plan.workflow_id
+                        executed_on_device: true
+                        bypassed_supabase_ledger: true
+                        completed_steps: i
+                        status: "rejected_device_control_disabled"
+                    }
+                }
+            }
+            LocalWorkflowReceipt {
+                workflow_id: plan.workflow_id
+                executed_on_device: true
+                bypassed_supabase_ledger: true
+                completed_steps: count
+                status: "completed_on_device"
+            }
+        }
+    }
+}
+
+pub fn can_establish_direct_mcp(session: DirectMcpSession, now_ms: u64) -> bool {
+    match session.approval {
+        .Approved => {
+            if session.endpoint_url.is_empty() {
+                return false
+            }
+            now_ms >= session.issued_at_ms && now_ms < session.expires_at_ms
+        }
+        .Pending | .Denied | .Revoked => false
+    }
+}
+
+test "on-device workflow executes locally without supabase ledger decomposition" {
+    let caps = default_remote_capabilities(.Linux)
+    let mut steps: Vec<LocalWorkflowStep> = Vec.new()
+    steps.push(LocalWorkflowStep {
+        step_id: "s1"
+        kind: "device_control"
+        uses_device_control: true
+    })
+    steps.push(LocalWorkflowStep {
+        step_id: "s2"
+        kind: "automation"
+        uses_device_control: true
+    })
+    let plan = LocalWorkflowPlan {
+        workflow_id: "wf-local-1"
+        mode: .OnDeviceDirect
+        max_nodes: 32
+        steps: move steps
+    }
+    let receipt = execute_local_workflow(plan, caps)
+    assert receipt.executed_on_device
+    assert receipt.bypassed_supabase_ledger
+    assert receipt.completed_steps == 2
+    assert receipt.status == "completed_on_device"
+}
+
+test "direct mcp session requires approval and active ttl window" {
+    let active = DirectMcpSession {
+        session_id: "dmcp-1"
+        worker_id: "ataverse-macos-1"
+        client_id: "mcp-client-1"
+        endpoint_url: "https://127.0.0.1:4891/mcp"
+        transport: .DirectHttp
+        approval: .Approved
+        issued_at_ms: 1000
+        expires_at_ms: 61000
+    }
+    assert can_establish_direct_mcp(active, 5000)
+    assert !can_establish_direct_mcp(active, 61000)
+
+    let pending = DirectMcpSession {
+        session_id: "dmcp-2"
+        worker_id: "ataverse-macos-1"
+        client_id: "mcp-client-1"
+        endpoint_url: "https://127.0.0.1:4891/mcp"
+        transport: .DirectWebSocket
+        approval: .Pending
+        issued_at_ms: 1000
+        expires_at_ms: 61000
+    }
+    assert !can_establish_direct_mcp(pending, 5000)
+}

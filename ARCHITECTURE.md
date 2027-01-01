@@ -29,10 +29,12 @@ Techne is the single MCP execution surface for Ataverse. MCP clients should expr
 
 - `workflow_dispatch.blood` defines the shared, authenticated workflow-only dispatch boundary. It accepts only the canonical `techne` service key and supported `workflow.*` operations.
 - Each host implements `TechneWorkflowDispatcher` and binds it to the shared KloksBLOOD `TechneService`. The host adapter is transport glue; it must not reimplement workflow validation, persistence, execution, or provider routing.
-- The host must map each operation to the appropriate MCP scope before calling `dispatch_mcp_workflow`. The core checks bootstrap readiness, explicit principal/Working Brain context, Google approval grants, and the workflow-only service/operation allowlist before dispatch.
+- Core derives the required MCP scope from the canonical workflow operation; hosts cannot downgrade authorization by supplying a weaker scope. Core checks bootstrap readiness, explicit principal/Working Brain context, Google approval grants, and the workflow-only service/operation allowlist before dispatch.
 - `workflow.compose_from_intent` is the assisted authoring path. It delegates decisions to Indra, which owns provider selection, Gravity placement, Pandora credentials, and inference. Google Gemini is the initial preferred provider; Poseidon-hosted models remain eligible through Indra as they become available.
 - Workflow drafts must be validated by Techne before persistence. Clarification questions and suggested changes are returned to the client; saving or executing side-effecting nodes remains subject to the appropriate explicit approval.
 - Ataverse Cloud and every Ataverse Remote host must use this same boundary and shared Techne implementation. Platform-specific hosts must not expose parallel direct-capability MCP tools.
+- The separately approved Cloud-to-running-Remote direct MCP connection remains supported as a transport/session capability; it is not a substitute for workflow composition and does not expose arbitrary module capabilities through the Cloud MCP surface.
+- Remote-local execution must bind the same Techne workflow engine to an on-device executor and bypass cloud decomposition only. A host must not report a local workflow as completed merely because its node list was counted.
 
 The existing `AtaverseCoreRuntime.dispatch_mcp_request` is an authorization-envelope operation, not a Techne service dispatcher. New host integrations should use `dispatch_mcp_workflow` with a concrete `TechneWorkflowDispatcher` adapter.
 

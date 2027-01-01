@@ -23,7 +23,13 @@ pub enum DevicePlatform {
 pub enum DirectTransportKind {
     DirectHttp
     DirectWebSocket
-    CloudRendezvousTunnel
+    DirectTunnel
+}
+
+@derive(Copy, Eq, Show)
+pub enum AgoraParticipantRole {
+    MainCloudOwner
+    RemoteParticipant
 }
 
 @derive(Copy, Eq, Show)
@@ -76,8 +82,26 @@ pub struct DirectMcpSession {
     pub endpoint_url: str
     pub transport: DirectTransportKind
     pub approval: RemoteApprovalState
+    pub cloud_proxied: bool
     pub issued_at_ms: u64
     pub expires_at_ms: u64
+}
+
+@derive(Show)
+pub struct AgoraConversationAccess {
+    pub conversation_id: str
+    pub is_group: bool
+    pub participant_emails: Vec<str>
+    pub participant_worker_ids: Vec<str>
+}
+
+@derive(Show)
+pub struct RemoteEmailApprovalGrant {
+    pub request_id: str
+    pub requester_email: str
+    pub worker_id: str
+    pub approval: RemoteApprovalState
+    pub cloud_mcp_access_enabled: bool
 }
 
 pub fn default_remote_capabilities(platform: DevicePlatform) -> DeviceControlCapabilities {
@@ -163,6 +187,9 @@ pub fn execute_local_workflow(
 }
 
 pub fn can_establish_direct_mcp(session: DirectMcpSession, now_ms: u64) -> bool {
+    if session.cloud_proxied {
+        return false
+    }
     match session.approval {
         .Approved => {
             if session.endpoint_url.is_empty() {
@@ -170,6 +197,52 @@ pub fn can_establish_direct_mcp(session: DirectMcpSession, now_ms: u64) -> bool 
             }
             now_ms >= session.issued_at_ms && now_ms < session.expires_at_ms
         }
+        .Pending | .Denied | .Revoked => false
+    }
+}
+
+pub fn can_view_agora_conversation(
+    role: AgoraParticipantRole,
+    viewer_email: str,
+    viewer_worker_id: str,
+    conv: AgoraConversationAccess,
+) -> bool {
+    match role {
+        .MainCloudOwner => true
+        .RemoteParticipant => {
+            for i in 0..conv.participant_emails.len() {
+                if !viewer_email.is_empty() && conv.participant_emails[i] == viewer_email {
+                    return true
+                }
+            }
+            for i in 0..conv.participant_worker_ids.len() {
+                if !viewer_worker_id.is_empty() && conv.participant_worker_ids[i] == viewer_worker_id {
+                    return true
+                }
+            }
+            false
+        }
+    }
+}
+
+pub fn approve_remote_email_for_cloud_mcp(
+    request_id: str,
+    requester_email: str,
+    worker_id: str,
+) -> RemoteEmailApprovalGrant {
+    let valid = !requester_email.is_empty() && !worker_id.is_empty()
+    RemoteEmailApprovalGrant {
+        request_id: request_id.clone()
+        requester_email: requester_email.clone()
+        worker_id: worker_id.clone()
+        approval: if valid { .Approved } else { .Denied }
+        cloud_mcp_access_enabled: valid
+    }
+}
+
+pub fn is_email_authorized_for_cloud_mcp(grant: RemoteEmailApprovalGrant, email: str) -> bool {
+    match grant.approval {
+        .Approved => grant.cloud_mcp_access_enabled && !email.is_empty() && grant.requester_email == email
         .Pending | .Denied | .Revoked => false
     }
 }
@@ -200,19 +273,33 @@ test "on-device workflow executes locally without supabase ledger decomposition"
     assert receipt.status == "completed_on_device"
 }
 
-test "direct mcp session requires approval and active ttl window" {
+test "direct mcp session requires approval, zero cloud proxy, and active ttl window" {
     let active = DirectMcpSession {
         session_id: "dmcp-1"
         worker_id: "ataverse-macos-1"
         client_id: "mcp-client-1"
-        endpoint_url: "https://127.0.0.1:4891/mcp"
-        transport: .DirectHttp
+        endpoint_url: "https://direct-remote.trycloudflare.com/mcp"
+        transport: .DirectTunnel
         approval: .Approved
+        cloud_proxied: false
         issued_at_ms: 1000
         expires_at_ms: 61000
     }
     assert can_establish_direct_mcp(active, 5000)
     assert !can_establish_direct_mcp(active, 61000)
+
+    let proxied = DirectMcpSession {
+        session_id: "dmcp-proxy"
+        worker_id: "ataverse-macos-1"
+        client_id: "mcp-client-1"
+        endpoint_url: "https://ataverse.todadjp.workers.dev/proxy"
+        transport: .DirectHttp
+        approval: .Approved
+        cloud_proxied: true
+        issued_at_ms: 1000
+        expires_at_ms: 61000
+    }
+    assert !can_establish_direct_mcp(proxied, 5000)
 
     let pending = DirectMcpSession {
         session_id: "dmcp-2"
@@ -221,8 +308,32 @@ test "direct mcp session requires approval and active ttl window" {
         endpoint_url: "https://127.0.0.1:4891/mcp"
         transport: .DirectWebSocket
         approval: .Pending
+        cloud_proxied: false
         issued_at_ms: 1000
         expires_at_ms: 61000
     }
     assert !can_establish_direct_mcp(pending, 5000)
+}
+
+test "agora visibility scopes remotes to their own direct and group chats while owner sees all" {
+    let emails: Vec<str> = Vec.new()
+    emails.push("teammate@example.com")
+    let workers: Vec<str> = Vec.new()
+    workers.push("remote-mac-1")
+    let grp = AgoraConversationAccess {
+        conversation_id: "grp-1"
+        is_group: true
+        participant_emails: move emails
+        participant_worker_ids: move workers
+    }
+    assert can_view_agora_conversation(.MainCloudOwner, "owner@example.com", "cloud", grp)
+    assert can_view_agora_conversation(.RemoteParticipant, "teammate@example.com", "other", grp)
+    assert can_view_agora_conversation(.RemoteParticipant, "other@example.com", "remote-mac-1", grp)
+    assert !can_view_agora_conversation(.RemoteParticipant, "outsider@example.com", "remote-mac-9", grp)
+}
+
+test "approving remote email unlocks main cloud mcp access for that email" {
+    let grant = approve_remote_email_for_cloud_mcp("req-1", "teammate@example.com", "remote-mac-1")
+    assert is_email_authorized_for_cloud_mcp(grant, "teammate@example.com")
+    assert !is_email_authorized_for_cloud_mcp(grant, "other@example.com")
 }

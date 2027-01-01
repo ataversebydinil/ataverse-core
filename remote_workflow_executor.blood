@@ -103,5 +103,5 @@ test "local Techne request requires explicit identity, definition, and enabled e
         confirmed: false
         now_ms: 1000
     }
-    assert validate_local_request(req, caps) is .Ok(())
+    validate_local_request(req, caps)?
 }

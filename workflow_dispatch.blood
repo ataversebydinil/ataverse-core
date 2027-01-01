@@ -16,10 +16,14 @@ pub trait TechneWorkflowDispatcher {
 
 pub fn is_supported_workflow_operation(operation: str) -> bool {
     let op = operation.trim().lower()
-    op == "workflow.compose"
+    op == "workflow.operations.list"
+        || op == "workflow.discover"
+        || op == "workflow.nodes"
+        || op == "workflow.compose"
         || op == "workflow.compose_from_intent"
         || op == "workflow.validate"
         || op == "workflow.save"
+        || op == "workflow.edit"
         || op == "workflow.execute"
         || op == "workflow.inspect"
         || op == "workflow.resume"
@@ -46,8 +50,13 @@ pub fn required_scope_for_workflow_operation(
     operation: str,
 ) -> Option<ataverse_core.google_mcp_auth.McpAccessScope> {
     let op = operation.trim().lower()
-    if op == "workflow.inspect" || op == "workflow.history"
-        || op == "workflow.search" || op == "workflow.suggest"
+    if op == "workflow.operations.list"
+        || op == "workflow.discover"
+        || op == "workflow.nodes"
+        || op == "workflow.inspect"
+        || op == "workflow.history"
+        || op == "workflow.search"
+        || op == "workflow.suggest"
         || op == "workflow.suggest_handle" {
         return .Some(.McpRead)
     }

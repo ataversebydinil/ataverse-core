@@ -40,6 +40,23 @@ pub fn is_workflow_service_request(service_key: str, operation: str) -> bool {
         && is_supported_workflow_operation(operation)
 }
 
+/// Core owns the scope mapping. A host cannot downgrade a mutating workflow
+/// operation by supplying a weaker scope at the dispatch boundary.
+pub fn required_scope_for_workflow_operation(
+    operation: str,
+) -> Option<ataverse_core.google_mcp_auth.McpAccessScope> {
+    let op = operation.trim().lower()
+    if op == "workflow.inspect" || op == "workflow.history"
+        || op == "workflow.search" || op == "workflow.suggest"
+        || op == "workflow.suggest_handle" {
+        return .Some(.McpRead)
+    }
+    if is_supported_workflow_operation(op) {
+        return .Some(.McpWorkflowExecute)
+    }
+    .None
+}
+
 priv fn auth_error_code(err: ataverse_core.google_mcp_auth.AuthError) -> str {
     match err {
         .AccessRevoked => "MCP_ACCESS_REVOKED"
@@ -58,7 +75,6 @@ pub fn dispatch_mcp_workflow<D: TechneWorkflowDispatcher>(
     rt: ataverse_core.core_runtime.AtaverseCoreRuntime,
     mut dispatcher: D,
     req: ataverse_core.host_abi.HostRequest,
-    required_scope: ataverse_core.google_mcp_auth.McpAccessScope,
     now_ms: u64,
 ) -> ataverse_core.host_abi.HostResponse {
     if !rt.is_ready() {
@@ -69,6 +85,10 @@ pub fn dispatch_mcp_workflow<D: TechneWorkflowDispatcher>(
     }
     if !is_workflow_service_request(req.service_key, req.operation) {
         return ataverse_core.host_abi.HostResponse.rejected(req.request_id, "WORKFLOW_ENDPOINT_REQUIRED")
+    }
+    let required_scope = match required_scope_for_workflow_operation(req.operation) {
+        .Some(scope) => scope
+        .None => return ataverse_core.host_abi.HostResponse.rejected(req.request_id, "WORKFLOW_ENDPOINT_REQUIRED")
     }
     let grant_res = try ataverse_core.google_mcp_auth.GoogleMcpAccessStore.authorize_mcp_call(
         rt.mcp_auth,

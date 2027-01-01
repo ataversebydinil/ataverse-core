@@ -15,3 +15,12 @@ test "workflow operation matching is case and whitespace normalized" {
     assert ataverse_core.workflow_dispatch.is_supported_workflow_operation("WORKFLOW.EXECUTE")
     assert !ataverse_core.workflow_dispatch.is_supported_workflow_operation("execute")
 }
+
+test "workflow scope is derived by core and unknown operations have no scope" {
+    assert ataverse_core.workflow_dispatch.required_scope_for_workflow_operation("workflow.inspect") is .Some(.McpRead)
+    assert ataverse_core.workflow_dispatch.required_scope_for_workflow_operation("workflow.history") is .Some(.McpRead)
+    assert ataverse_core.workflow_dispatch.required_scope_for_workflow_operation("workflow.compose") is .Some(.McpWorkflowExecute)
+    assert ataverse_core.workflow_dispatch.required_scope_for_workflow_operation("workflow.compose_from_intent") is .Some(.McpWorkflowExecute)
+    assert ataverse_core.workflow_dispatch.required_scope_for_workflow_operation("workflow.execute") is .Some(.McpWorkflowExecute)
+    assert ataverse_core.workflow_dispatch.required_scope_for_workflow_operation("capability.invoke") is .None
+}

@@ -1,0 +1,17 @@
+namespace ataverse_core.workflow_dispatch_tests
+
+test "MCP dispatch accepts only canonical Techne workflow operations" {
+    assert ataverse_core.workflow_dispatch.is_workflow_service_request("techne", "workflow.compose")
+    assert ataverse_core.workflow_dispatch.is_workflow_service_request("techne.v1", "workflow.execute")
+    assert ataverse_core.workflow_dispatch.is_workflow_service_request("techne", "workflow.compose_from_intent")
+    assert !ataverse_core.workflow_dispatch.is_workflow_service_request("indra", "inference.run")
+    assert !ataverse_core.workflow_dispatch.is_workflow_service_request("hydra", "storage.read")
+    assert !ataverse_core.workflow_dispatch.is_workflow_service_request("techne", "capability.invoke")
+    assert !ataverse_core.workflow_dispatch.is_workflow_service_request("techne", "workflow.unknown")
+}
+
+test "workflow operation matching is case and whitespace normalized" {
+    assert ataverse_core.workflow_dispatch.is_supported_workflow_operation(" Workflow.Compose ")
+    assert ataverse_core.workflow_dispatch.is_supported_workflow_operation("WORKFLOW.EXECUTE")
+    assert !ataverse_core.workflow_dispatch.is_supported_workflow_operation("execute")
+}

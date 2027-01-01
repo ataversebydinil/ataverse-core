@@ -36,6 +36,10 @@ pub fn is_supported_workflow_operation(operation: str) -> bool {
         || op == "workflow.suggest_handle"
         || op == "workflow.instantiate_for_goal"
         || op == "workflow.save_back_to_preset"
+        || op == "workflow.fragments.discover"
+        || op == "workflow.fragments.search"
+        || op == "workflow.fragments.inspect"
+        || op == "workflow.fragments.instantiate"
 }
 
 pub fn is_workflow_service_request(service_key: str, operation: str) -> bool {
@@ -57,7 +61,10 @@ pub fn required_scope_for_workflow_operation(
         || op == "workflow.history"
         || op == "workflow.search"
         || op == "workflow.suggest"
-        || op == "workflow.suggest_handle" {
+        || op == "workflow.suggest_handle"
+        || op == "workflow.fragments.discover"
+        || op == "workflow.fragments.search"
+        || op == "workflow.fragments.inspect" {
         return .Some(.McpRead)
     }
     if is_supported_workflow_operation(op) {

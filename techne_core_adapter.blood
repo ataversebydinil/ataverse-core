@@ -43,6 +43,7 @@ pub struct CoreTechneWorkflowAdapter {
 pub fn CoreTechneWorkflowAdapter.new(domain: ExecutionDomain) -> CoreTechneWorkflowAdapter {
     let caps: Vec<str> = Vec.new()
     caps.push("techne.workflow")
+    caps.push("techne.fragments.30d")
     caps.push("indra.decisions.google")
     caps.push("neura.working_brain")
     caps.push("hydra.storage")
@@ -86,13 +87,19 @@ priv fn handle_read_operation(
     if op == "workflow.operations.list" {
         return ataverse_core.host_abi.HostResponse.ok(
             req.request_id,
-            "{\"ok\":true,\"domain\":\"${d_label}\",\"operations\":[\"operations.list\",\"discover\",\"nodes\",\"compose\",\"compose_from_intent\",\"validate\",\"save\",\"edit\",\"execute\",\"inspect\",\"resume\",\"rerun\",\"cancel\",\"checkpoint\",\"history\",\"search\",\"suggest_handle\"]}",
+            "{\"ok\":true,\"domain\":\"${d_label}\",\"operations\":[\"operations.list\",\"discover\",\"nodes\",\"compose\",\"compose_from_intent\",\"validate\",\"save\",\"edit\",\"execute\",\"inspect\",\"resume\",\"rerun\",\"cancel\",\"checkpoint\",\"history\",\"search\",\"suggest_handle\",\"fragments.discover\",\"fragments.search\",\"fragments.inspect\",\"fragments.instantiate\"]}",
         )
     }
     if op == "workflow.discover" || op == "workflow.nodes" {
         return ataverse_core.host_abi.HostResponse.ok(
             req.request_id,
             "{\"ok\":true,\"domain\":\"${d_label}\",\"capability_count\":${adapter.registered_capabilities.len()},\"workflow_count\":${adapter.workflows.len()}}",
+        )
+    }
+    if op == "workflow.fragments.discover" || op == "workflow.fragments.search" || op == "workflow.fragments.inspect" {
+        return ataverse_core.host_abi.HostResponse.ok(
+            req.request_id,
+            "{\"ok\":true,\"domain\":\"${d_label}\",\"operation\":\"${op}\",\"window_days\":30,\"owner_isolated\":true,\"run_count\":${adapter.runs.len()},\"indra_metadata_only\":true}",
         )
     }
     if op == "workflow.history" || op == "workflow.search" || op == "workflow.inspect" {
@@ -103,7 +110,7 @@ priv fn handle_read_operation(
     }
     ataverse_core.host_abi.HostResponse.ok(
         req.request_id,
-        "{\"ok\":true,\"domain\":\"${d_label}\",\"suggestions\":[\"techne.workflow\",\"indra.decisions.google\"]}",
+        "{\"ok\":true,\"domain\":\"${d_label}\",\"suggestions\":[\"techne.workflow\",\"techne.fragments.30d\",\"indra.decisions.google\"]}",
     )
 }
 
@@ -119,7 +126,7 @@ priv fn handle_compose_or_validate(
     if op == "workflow.compose_from_intent" {
         return ataverse_core.host_abi.HostResponse.ok(
             req.request_id,
-            "{\"ok\":true,\"status\":\"draft\",\"domain\":\"${d_label}\",\"orchestrator\":\"techne\",\"decision_router\":\"indra\",\"decision_provider\":\"${adapter.decision_provider_id}\",\"decision_model\":\"${adapter.decision_model_id}\",\"decision_endpoint\":\"${adapter.decision_endpoint_url}\",\"poseidon_ready\":true}",
+            "{\"ok\":true,\"status\":\"draft\",\"domain\":\"${d_label}\",\"orchestrator\":\"techne\",\"decision_router\":\"indra\",\"decision_provider\":\"${adapter.decision_provider_id}\",\"decision_model\":\"${adapter.decision_model_id}\",\"decision_endpoint\":\"${adapter.decision_endpoint_url}\",\"poseidon_ready\":true,\"fragments_supported\":true}",
         )
     }
     ataverse_core.host_abi.HostResponse.ok(
@@ -137,13 +144,15 @@ impl ataverse_core.workflow_dispatch.TechneWorkflowDispatcher for CoreTechneWork
         let op = request.operation.trim().lower()
         if op == "workflow.operations.list" || op == "workflow.discover" || op == "workflow.nodes"
             || op == "workflow.inspect" || op == "workflow.history" || op == "workflow.search"
-            || op == "workflow.suggest" || op == "workflow.suggest_handle" {
+            || op == "workflow.suggest" || op == "workflow.suggest_handle"
+            || op == "workflow.fragments.discover" || op == "workflow.fragments.search"
+            || op == "workflow.fragments.inspect" {
             return handle_read_operation(dispatcher, request, op)
         }
         if op == "workflow.compose" || op == "workflow.compose_from_intent" || op == "workflow.validate" {
             return handle_compose_or_validate(dispatcher, request, op)
         }
-        if op == "workflow.save" || op == "workflow.edit" {
+        if op == "workflow.save" || op == "workflow.edit" || op == "workflow.fragments.instantiate" {
             if payload_has_cycle_marker(request.payload_json) {
                 return ataverse_core.host_abi.HostResponse.rejected(request.request_id, "WORKFLOW_CYCLE_DETECTED")
             }
@@ -159,7 +168,7 @@ impl ataverse_core.workflow_dispatch.TechneWorkflowDispatcher for CoreTechneWork
             })
             return ataverse_core.host_abi.HostResponse.ok(
                 request.request_id,
-                "{\"ok\":true,\"workflow_id\":\"${next_id}\",\"revision\":${rev},\"grant_id\":\"${grant_id}\"}",
+                "{\"ok\":true,\"workflow_id\":\"${next_id}\",\"revision\":${rev},\"operation\":\"${op}\",\"grant_id\":\"${grant_id}\"}",
             )
         }
         if op == "workflow.execute" || op == "workflow.rerun" || op == "workflow.resume" {

@@ -1,0 +1,83 @@
+namespace ataverse_core.workflow_dispatch
+
+// Shared MCP workflow-only dispatch boundary for every Ataverse host.
+// Host-specific adapters provide the concrete KloksBLOOD TechneService binding;
+// the core owns readiness, principal authorization, service routing, and the
+// invariant that MCP clients enter through Techne workflows rather than
+// invoking individual module capabilities directly.
+
+pub trait TechneWorkflowDispatcher {
+    fn dispatch_workflow(
+        mut dispatcher: Self,
+        request: ataverse_core.host_abi.HostRequest,
+        grant_id: str,
+    ) -> ataverse_core.host_abi.HostResponse
+}
+
+pub fn is_supported_workflow_operation(operation: str) -> bool {
+    let op = operation.trim().lower()
+    op == "workflow.compose"
+        || op == "workflow.compose_from_intent"
+        || op == "workflow.validate"
+        || op == "workflow.save"
+        || op == "workflow.execute"
+        || op == "workflow.inspect"
+        || op == "workflow.resume"
+        || op == "workflow.rerun"
+        || op == "workflow.cancel"
+        || op == "workflow.checkpoint"
+        || op == "workflow.history"
+        || op == "workflow.search"
+        || op == "workflow.suggest"
+        || op == "workflow.suggest_handle"
+        || op == "workflow.instantiate_for_goal"
+        || op == "workflow.save_back_to_preset"
+}
+
+pub fn is_workflow_service_request(service_key: str, operation: str) -> bool {
+    let service = service_key.trim().lower()
+    (service == "techne" || service == "techne.v1")
+        && is_supported_workflow_operation(operation)
+}
+
+priv fn auth_error_code(err: ataverse_core.google_mcp_auth.AuthError) -> str {
+    match err {
+        .AccessRevoked => "MCP_ACCESS_REVOKED"
+        .GrantExpired => "MCP_GRANT_EXPIRED"
+        .InsufficientScope => "MCP_INSUFFICIENT_SCOPE"
+        .NotApproved => "MCP_GOOGLE_NOT_APPROVED"
+        .EmailNotVerified => "MCP_EMAIL_NOT_VERIFIED"
+        _ => "MCP_AUTH_REJECTED"
+    }
+}
+
+/// Authorize and dispatch one canonical Techne workflow operation.
+/// The dispatcher must bind to the shared KloksBLOOD TechneService and Indra
+/// workflow-intent composer; it must not expose direct module capability calls.
+pub fn dispatch_mcp_workflow<D: TechneWorkflowDispatcher>(
+    rt: ataverse_core.core_runtime.AtaverseCoreRuntime,
+    mut dispatcher: D,
+    req: ataverse_core.host_abi.HostRequest,
+    required_scope: ataverse_core.google_mcp_auth.McpAccessScope,
+    now_ms: u64,
+) -> ataverse_core.host_abi.HostResponse {
+    if !rt.is_ready() {
+        return ataverse_core.host_abi.HostResponse.rejected(req.request_id, "CORE_NOT_READY")
+    }
+    if req.principal_id.trim().is_empty() || req.working_brain_id.trim().is_empty() {
+        return ataverse_core.host_abi.HostResponse.rejected(req.request_id, "MCP_CONTEXT_REQUIRED")
+    }
+    if !is_workflow_service_request(req.service_key, req.operation) {
+        return ataverse_core.host_abi.HostResponse.rejected(req.request_id, "WORKFLOW_ENDPOINT_REQUIRED")
+    }
+    let grant_res = try ataverse_core.google_mcp_auth.GoogleMcpAccessStore.authorize_mcp_call(
+        rt.mcp_auth,
+        req.principal_id.clone(),
+        required_scope,
+        now_ms,
+    )
+    match grant_res {
+        .Err(err) => ataverse_core.host_abi.HostResponse.rejected(req.request_id, auth_error_code(err))
+        .Ok(grant_id) => dispatcher.dispatch_workflow(req, grant_id)
+    }
+}

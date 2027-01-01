@@ -57,10 +57,9 @@ priv fn auth_error_code(err: ataverse_core.google_mcp_auth.AuthError) -> str {
     }
 }
 
-/// Dispatch an incoming ATAX MCP host request through:
-/// 1. 13-service bootstrap readiness gate
-/// 2. Google account approval & scope authorization gate (`GoogleMcpAccessStore`)
-/// 3. Canonical service routing response
+/// Legacy authorization-envelope endpoint. It deliberately never reports
+/// successful execution: real MCP workflow requests must enter through
+/// workflow_dispatch.dispatch_mcp_workflow with a concrete Techne adapter.
 pub fn AtaverseCoreRuntime.dispatch_mcp_request(
     rt: AtaverseCoreRuntime,
     req: ataverse_core.host_abi.HostRequest,
@@ -78,9 +77,6 @@ pub fn AtaverseCoreRuntime.dispatch_mcp_request(
     )
     match grant_res {
         .Err(e) => ataverse_core.host_abi.HostResponse.rejected(req.request_id, auth_error_code(e))
-        .Ok(grant_id) => {
-            let payload = "{\"ok\":true,\"grant_id\":\"${grant_id}\",\"service\":\"${req.service_key}\",\"operation\":\"${req.operation}\",\"working_brain_id\":\"${req.working_brain_id}\"}"
-            ataverse_core.host_abi.HostResponse.ok(req.request_id, payload)
-        }
+        .Ok(_) => ataverse_core.host_abi.HostResponse.rejected(req.request_id, "WORKFLOW_DISPATCHER_REQUIRED")
     }
 }

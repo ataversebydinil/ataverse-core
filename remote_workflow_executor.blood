@@ -1,0 +1,107 @@
+namespace ataverse_core.remote_workflow_executor
+
+// Host adapter contract for executing the canonical Techne workflow engine
+// locally on a Remote device. No cloud ledger or Klev decomposition is used.
+
+@derive(Copy, Eq, Show)
+pub enum LocalTechneWorkflowError {
+    LocalEngineDisabled
+    MissingWorkflowContext
+    MissingWorkflowDefinition
+    InvalidNodeCount
+    DeviceControlDisabled
+    WrongExecutionPath
+    ExecutorUnavailable
+}
+
+@derive(Show)
+pub struct LocalTechneWorkflowRequest {
+    pub workflow_id: str
+    pub workflow_definition_json: str
+    pub owner_id: str
+    pub principal_id: str
+    pub working_brain_id: str
+    pub inputs_json: str
+    pub node_count: u16
+    pub uses_device_control: bool
+    pub confirmed: bool
+    pub now_ms: u64
+}
+
+@derive(Show)
+pub struct LocalTechneWorkflowReceipt {
+    pub workflow_id: str
+    pub run_id: str
+    pub status: str
+    pub outputs_json: str
+    pub executed_on_device: bool
+    pub bypassed_cloud_decomposition: bool
+}
+
+pub trait LocalTechneWorkflowExecutor {
+    // Implementations must invoke KloksBLOOD TechneService and its registered
+    // node adapters directly; they must not enqueue Klev/cloud dispatch chunks.
+    fn execute_workflow_local(
+        mut executor: Self,
+        request: LocalTechneWorkflowRequest,
+        capabilities: ataverse_core.remote_runtime.DeviceControlCapabilities,
+    ) -> LocalTechneWorkflowReceipt fails { LocalTechneWorkflowError }
+}
+
+pub fn validate_local_request(
+    request: LocalTechneWorkflowRequest,
+    capabilities: ataverse_core.remote_runtime.DeviceControlCapabilities,
+) -> () fails { LocalTechneWorkflowError } {
+    if !capabilities.local_workflow_engine {
+        fail .LocalEngineDisabled
+    }
+    if request.workflow_id.trim().is_empty()
+        || request.owner_id.trim().is_empty()
+        || request.principal_id.trim().is_empty()
+        || request.working_brain_id.trim().is_empty() {
+        fail .MissingWorkflowContext
+    }
+    if request.workflow_definition_json.trim().is_empty() {
+        fail .MissingWorkflowDefinition
+    }
+    if request.node_count == 0u16 || request.node_count > 256u16 {
+        fail .InvalidNodeCount
+    }
+    if request.uses_device_control && !capabilities.computer_control {
+        fail .DeviceControlDisabled
+    }
+    ()
+}
+
+pub fn execute_local_techne_workflow<E: LocalTechneWorkflowExecutor>(
+    mut executor: E,
+    request: LocalTechneWorkflowRequest,
+    capabilities: ataverse_core.remote_runtime.DeviceControlCapabilities,
+) -> LocalTechneWorkflowReceipt fails { LocalTechneWorkflowError } {
+    validate_local_request(request, capabilities)?
+    let workflow_id = request.workflow_id.clone()
+    let receipt = executor.execute_workflow_local(request, capabilities)?
+    if receipt.workflow_id != workflow_id
+        || !receipt.executed_on_device
+        || !receipt.bypassed_cloud_decomposition {
+        fail .WrongExecutionPath
+    }
+    receipt
+}
+
+test "local Techne request requires explicit identity, definition, and enabled engine" {
+    let caps = ataverse_core.remote_runtime.default_remote_capabilities(.Linux)
+    let req = LocalTechneWorkflowRequest {
+        workflow_id: "wf-local"
+        workflow_definition_json: "{\"nodes\":[{\"id\":\"n1\"}],\"edges\":[]}"
+        owner_id: "owner-1"
+        principal_id: "principal-1"
+        working_brain_id: "working-1"
+        inputs_json: "{}"
+        node_count: 1
+        uses_device_control: false
+        confirmed: false
+        now_ms: 1000
+    }
+    validate_local_request(req, caps)?
+}

@@ -232,9 +232,9 @@ pub fn approve_remote_email_for_cloud_mcp(
 ) -> RemoteEmailApprovalGrant {
     let valid = !requester_email.is_empty() && !worker_id.is_empty()
     RemoteEmailApprovalGrant {
-        request_id: request_id
-        requester_email: requester_email
-        worker_id: worker_id
+        request_id: request_id.clone()
+        requester_email: requester_email.clone()
+        worker_id: worker_id.clone()
         approval: if valid { .Approved } else { .Denied }
         cloud_mcp_access_enabled: valid
     }

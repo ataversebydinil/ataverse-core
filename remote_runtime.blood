@@ -64,7 +64,7 @@ pub struct LocalWorkflowReceipt {
     pub workflow_id: str
     pub executed_on_device: bool
     pub bypassed_supabase_ledger: bool
-    pub completed_steps: usize
+    pub completed_steps: u64
     pub status: str
 }
 

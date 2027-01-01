@@ -141,6 +141,8 @@ pub fn default_remote_capabilities(platform: DevicePlatform) -> DeviceControlCap
     }
 }
 
+/// Legacy local-plan helper. It does not execute Techne nodes and therefore
+/// fails closed. Hosts must use remote_workflow_executor.execute_local_techne_workflow.
 pub fn execute_local_workflow(
     move plan: LocalWorkflowPlan,
     caps: DeviceControlCapabilities,
@@ -162,29 +164,16 @@ pub fn execute_local_workflow(
             completed_steps: 0
             status: "delegated_to_cloud_ledger"
         }
-        .OnDeviceDirect => {
-            let count = plan.steps.len()
-            for i in 0..count {
-                if plan.steps[i].uses_device_control && !caps.computer_control {
-                    return LocalWorkflowReceipt {
-                        workflow_id: plan.workflow_id
-                        executed_on_device: true
-                        bypassed_supabase_ledger: true
-                        completed_steps: i
-                        status: "rejected_device_control_disabled"
-                    }
-                }
-            }
-            LocalWorkflowReceipt {
-                workflow_id: plan.workflow_id
-                executed_on_device: true
-                bypassed_supabase_ledger: true
-                completed_steps: count
-                status: "completed_on_device"
-            }
+        .OnDeviceDirect => LocalWorkflowReceipt {
+            workflow_id: plan.workflow_id
+            executed_on_device: false
+            bypassed_supabase_ledger: false
+            completed_steps: 0
+            status: "rejected_local_techne_adapter_required"
         }
     }
 }
+
 
 pub fn can_establish_direct_mcp(session: DirectMcpSession, now_ms: u64) -> bool {
     if session.cloud_proxied {
@@ -247,17 +236,12 @@ pub fn is_email_authorized_for_cloud_mcp(grant: RemoteEmailApprovalGrant, email:
     }
 }
 
-test "on-device workflow executes locally without supabase ledger decomposition" {
+test "legacy on-device plan fails closed until a real local Techne adapter is bound" {
     let caps = default_remote_capabilities(.Linux)
     let steps: Vec<LocalWorkflowStep> = Vec.new()
     steps.push(LocalWorkflowStep {
         step_id: "s1"
         kind: "device_control"
-        uses_device_control: true
-    })
-    steps.push(LocalWorkflowStep {
-        step_id: "s2"
-        kind: "automation"
         uses_device_control: true
     })
     let plan = LocalWorkflowPlan {
@@ -267,10 +251,10 @@ test "on-device workflow executes locally without supabase ledger decomposition"
         steps: move steps
     }
     let receipt = execute_local_workflow(move plan, caps)
-    assert receipt.executed_on_device
-    assert receipt.bypassed_supabase_ledger
-    assert receipt.completed_steps == 2
-    assert receipt.status == "completed_on_device"
+    assert !receipt.executed_on_device
+    assert !receipt.bypassed_supabase_ledger
+    assert receipt.completed_steps == 0
+    assert receipt.status == "rejected_local_techne_adapter_required"
 }
 
 test "direct mcp session requires approval, zero cloud proxy, and active ttl window" {

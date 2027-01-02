@@ -1,0 +1,134 @@
+namespace ataverse_core.constellation_data_contract
+
+// Shared canonical constellation data contracts across ATAVERSE Core, Cloud,
+// and Remote hosts (macOS, Linux, Android, iOS).
+// Prevents empty-state regressions, silent no-op creation stubs, leaked internal
+// substrate sentinel rows, and undefined-field crashes (e.g. Indra `.replace()`).
+
+pub fn canonical_brain_state_slug() -> str {
+    "__atax_brain_substrate_state__"
+}
+
+pub fn canonical_visual_state_slug() -> str {
+    "__atax_visual_substrate_state__"
+}
+
+/// Internal persistence rows stored in `capability_workflows` must never be
+/// surfaced as user-visible Techne workflows on any host or UI.
+pub fn is_internal_substrate_workflow_slug(slug_or_id: str) -> bool {
+    let trimmed = slug_or_id.trim()
+    trimmed == canonical_brain_state_slug() || trimmed == canonical_visual_state_slug()
+}
+
+pub fn is_valid_workflow_status(status: str) -> bool {
+    let s = status.trim().lower()
+    s == "draft"
+        || s == "active"
+        || s == "archived"
+        || s == "queued"
+        || s == "running"
+        || s == "completed"
+        || s == "failed"
+        || s == "blocked"
+        || s == "expired"
+}
+
+/// Canonical Indra display name resolution: guarantees a non-empty string
+/// whenever either `display_name` or `model_id` is available so UI label
+/// formatting never invokes string methods on `undefined`.
+pub fn resolve_model_display_name(display_name: str, model_id: str) -> str {
+    let d = display_name.trim()
+    if !d.is_empty() {
+        return d.clone()
+    }
+    let m = model_id.trim()
+    if !m.is_empty() {
+        return m.clone()
+    }
+    ""
+}
+
+pub fn resolve_model_provider_id(provider_id: str) -> str {
+    let p = provider_id.trim().lower()
+    if p.is_empty() {
+        return "other"
+    }
+    p
+}
+
+/// A brains response payload is valid only when it carries at least one
+/// canonical field (`brains`, `workingBrains`, or `workingBrain`).
+/// Generic catch-all stubs such as `{ ok: true, items: [], data: {} }` MUST be
+/// rejected by clients and MUST NOT be emitted by hosts.
+pub fn is_valid_brains_payload_shape(
+    has_brains_array: bool,
+    has_working_brains_array: bool,
+    has_working_brain_obj: bool,
+) -> bool {
+    has_brains_array || has_working_brains_array || has_working_brain_obj
+}
+
+/// A brain creation endpoint MUST persist and return either the created brain
+/// object or the updated brains collection; silent 200 no-op receipts violate
+/// the canonical contract.
+pub fn is_valid_brain_mutation_receipt(
+    has_mutated_brain: bool,
+    has_collection_array: bool,
+) -> bool {
+    has_mutated_brain || has_collection_array
+}
+
+@derive(Show)
+pub struct ConstellationModelSummary {
+    pub model_id: str
+    pub provider_id: str
+    pub display_name: str
+    pub enabled: bool
+    pub readiness_status: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum ConstellationContractError {
+    MissingModelIdentifier
+    MissingBrainId
+    InternalWorkflowSentinel
+}
+
+pub fn ConstellationModelSummary.normalize(
+    raw_model_id: str,
+    raw_provider_id: str,
+    raw_display_name: str,
+    enabled: bool,
+    raw_readiness: str,
+) -> ConstellationModelSummary fails { ConstellationContractError } {
+    let resolved_name = resolve_model_display_name(raw_display_name, raw_model_id)
+    if resolved_name.is_empty() {
+        fail .MissingModelIdentifier
+    }
+    let resolved_id = if raw_model_id.trim().is_empty() {
+        resolved_name.clone()
+    } else {
+        raw_model_id.trim()
+    }
+    let r = raw_readiness.trim().lower()
+    let readiness = if r == "ready" || r == "unavailable" || r == "untested" {
+        r
+    } else {
+        "untested"
+    }
+    ConstellationModelSummary {
+        model_id: resolved_id
+        provider_id: resolve_model_provider_id(raw_provider_id)
+        display_name: resolved_name
+        enabled: enabled
+        readiness_status: readiness
+    }
+}
+
+pub fn validate_visible_workflow_id(workflow_id: str) -> str fails { ConstellationContractError } {
+    let trimmed = workflow_id.trim()
+    if trimmed.is_empty() || is_internal_substrate_workflow_slug(trimmed) {
+        fail .InternalWorkflowSentinel
+    }
+    trimmed
+}

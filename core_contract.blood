@@ -31,6 +31,7 @@ pub enum CoreServiceKind {
     Klev
     Techne
     Agora
+    App
 }
 
 @derive(Copy, Eq, Show)
@@ -87,6 +88,7 @@ pub fn CoreServiceKind.key(kind: CoreServiceKind) -> str {
         .Klev => "klev"
         .Techne => "techne"
         .Agora => "agora"
+        .App => "app"
     }
 }
 
@@ -105,5 +107,6 @@ pub fn CoreServiceKind.startup_order(kind: CoreServiceKind) -> u8 {
         .Klev => 11
         .Techne => 12
         .Agora => 13
+        .App => 14
     }
 }

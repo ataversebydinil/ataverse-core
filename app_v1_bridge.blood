@@ -1,0 +1,105 @@
+namespace ataverse_core.app_v1_bridge
+
+// Canonical app.v1 operation routing bridge for Ataverse Core (Techne -> Remote AppService).
+// Keeps domain policy/semantics in KloksBLOOD app.v1 while declaring the canonical operation keys
+// and fail-closed readiness/target validation in ataverse-core.
+
+pub const APP_V1_CONTRACT: str = "app.v1"
+
+@derive(Copy, Eq, Show)
+pub enum AppOperationKind {
+    DiscoverApps
+    LaunchApp
+    TerminateInstance
+    ListWindows
+    FocusWindow
+    AttachSurface
+    WakeScreen
+    SaveWorkspace
+    ActivateWorkspace
+}
+
+@derive(Copy, Eq, Show)
+pub enum AppBridgeError {
+    CoreNotReady
+    EmptyDeviceId
+    UnknownOperation
+}
+
+@derive(Show)
+pub struct AppRouteEnvelope {
+    pub contract_version: str
+    pub service_key: str
+    pub operation_key: str
+    pub device_id: str
+    pub requires_trusted_machine: bool
+}
+
+pub fn AppOperationKind.key(op: AppOperationKind) -> str {
+    match op {
+        .DiscoverApps => "app.discover"
+        .LaunchApp => "app.launch"
+        .TerminateInstance => "app.terminate"
+        .ListWindows => "window.list"
+        .FocusWindow => "window.focus"
+        .AttachSurface => "surface.attach"
+        .WakeScreen => "screen.wake"
+        .SaveWorkspace => "workspace.save"
+        .ActivateWorkspace => "workspace.activate"
+    }
+}
+
+pub fn AppOperationKind.requires_trusted_machine(op: AppOperationKind) -> bool {
+    match op {
+        .DiscoverApps => false
+        .ListWindows => false
+        .SaveWorkspace => false
+        .ActivateWorkspace => false
+        _ => true
+    }
+}
+
+pub fn route_app_operation(
+    bootstrap: ataverse_core.service_registry.CoreBootstrapState,
+    device_id: str,
+    op: AppOperationKind,
+) -> AppRouteEnvelope fails { AppBridgeError } {
+    let ready = try ataverse_core.service_registry.CoreBootstrapState.require_service_ready(bootstrap, .App)
+    match ready {
+        .Err(_) => fail .CoreNotReady
+        .Ok(_) => ()
+    }
+    if device_id.trim().is_empty() {
+        fail .EmptyDeviceId
+    }
+    AppRouteEnvelope {
+        contract_version: APP_V1_CONTRACT
+        service_key: ataverse_core.core_contract.CoreServiceKind.key(.App)
+        operation_key: AppOperationKind.key(op)
+        device_id: device_id.trim().clone()
+        requires_trusted_machine: AppOperationKind.requires_trusted_machine(op)
+    }
+}
+
+test "app.v1 bridge fails closed before App service is ready and routes once booted" {
+    let id = ataverse_core.core_contract.CoreIdentity.create(
+        "ataverse-core",
+        "0.3.0",
+        "atax.v4",
+        .AtaxRemote,
+    )?
+    let rt = ataverse_core.core_runtime.AtaverseCoreRuntime.create(move id)
+    let before = try route_app_operation(rt.bootstrap, "Monking-MacMini-1", .LaunchApp)
+    assert before is .Err(_)
+
+    rt.bootstrap_all()?
+    let env = route_app_operation(rt.bootstrap, "Monking-MacMini-1", .LaunchApp)?
+    assert env.contract_version == "app.v1"
+    assert env.service_key == "app"
+    assert env.operation_key == "app.launch"
+    assert env.requires_trusted_machine
+
+    let wake = route_app_operation(rt.bootstrap, "linux-debianhunter", .WakeScreen)?
+    assert wake.operation_key == "screen.wake"
+    assert wake.requires_trusted_machine
+}

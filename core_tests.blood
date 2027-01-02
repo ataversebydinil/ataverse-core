@@ -25,7 +25,7 @@ test "host request enforces explicit working brain and principal" {
     assert resp.status == .Ok
 }
 
-test "bootstrap enforces canonical thirteen-service startup order" {
+test "bootstrap enforces canonical fourteen-service startup order including App" {
     let s0 = ataverse_core.service_registry.CoreBootstrapState.initial()
     let s1 = ataverse_core.service_registry.CoreBootstrapState.start_next(s0, .Pandora)?
     let s2 = ataverse_core.service_registry.CoreBootstrapState.start_next(s1, .Mycelium)?
@@ -40,11 +40,15 @@ test "bootstrap enforces canonical thirteen-service startup order" {
     let s11 = ataverse_core.service_registry.CoreBootstrapState.start_next(s10, .Klev)?
     let s12 = ataverse_core.service_registry.CoreBootstrapState.start_next(s11, .Techne)?
     let s13 = ataverse_core.service_registry.CoreBootstrapState.start_next(s12, .Agora)?
-    assert ataverse_core.service_registry.CoreBootstrapState.is_complete(s13)
-    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s13, .Acorn)?
-    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s13, .Klev)?
-    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s13, .Techne)?
-    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s13, .Agora)?
+    assert !ataverse_core.service_registry.CoreBootstrapState.is_complete(s13)
+    let s14 = ataverse_core.service_registry.CoreBootstrapState.start_next(s13, .App)?
+    assert ataverse_core.service_registry.CoreBootstrapState.is_complete(s14)
+    assert ataverse_core.core_contract.CoreServiceKind.key(.App) == "app"
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s14, .Acorn)?
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s14, .Klev)?
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s14, .Techne)?
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s14, .Agora)?
+    assert ataverse_core.service_registry.CoreBootstrapState.require_service_ready(s14, .App)?
 }
 
 test "bootstrap rejects Karma before Acorn and Techne before Klev" {

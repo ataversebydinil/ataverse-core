@@ -1,0 +1,52 @@
+namespace ataverse_core.constellation_data_contract_tests
+
+test "internal substrate workflow sentinels are excluded from visible workflows" {
+    assert ataverse_core.constellation_data_contract.is_internal_substrate_workflow_slug("__atax_brain_substrate_state__")
+    assert ataverse_core.constellation_data_contract.is_internal_substrate_workflow_slug("__atax_visual_substrate_state__")
+    assert !ataverse_core.constellation_data_contract.is_internal_substrate_workflow_slug("wf-real-1")
+
+    let bad = try ataverse_core.constellation_data_contract.validate_visible_workflow_id("__atax_visual_substrate_state__")
+    assert bad is .Err(_)
+
+    let good = ataverse_core.constellation_data_contract.validate_visible_workflow_id("wf-release-check")?
+    assert good == "wf-release-check"
+}
+
+test "indra model normalization never yields empty display name when model id exists" {
+    let m = ataverse_core.constellation_data_contract.ConstellationModelSummary.normalize(
+        "gemini-2.5-pro",
+        "",
+        "",
+        true,
+        "",
+    )?
+    assert m.model_id == "gemini-2.5-pro"
+    assert m.display_name == "gemini-2.5-pro"
+    assert m.provider_id == "other"
+    assert m.readiness_status == "untested"
+
+    let invalid = try ataverse_core.constellation_data_contract.ConstellationModelSummary.normalize(
+        "",
+        "openai",
+        "   ",
+        true,
+        "ready",
+    )
+    assert invalid is .Err(_)
+}
+
+test "brains payload shape rejects catch-all stub responses" {
+    assert !ataverse_core.constellation_data_contract.is_valid_brains_payload_shape(false, false, false)
+    assert ataverse_core.constellation_data_contract.is_valid_brains_payload_shape(true, false, false)
+    assert ataverse_core.constellation_data_contract.is_valid_brains_payload_shape(false, true, false)
+    assert ataverse_core.constellation_data_contract.is_valid_brain_mutation_receipt(true, false)
+    assert !ataverse_core.constellation_data_contract.is_valid_brain_mutation_receipt(false, false)
+}
+
+test "workflow status validation accepts canonical lifecycle states" {
+    assert ataverse_core.constellation_data_contract.is_valid_workflow_status("draft")
+    assert ataverse_core.constellation_data_contract.is_valid_workflow_status("active")
+    assert ataverse_core.constellation_data_contract.is_valid_workflow_status("archived")
+    assert ataverse_core.constellation_data_contract.is_valid_workflow_status("completed")
+    assert !ataverse_core.constellation_data_contract.is_valid_workflow_status("unknown_state")
+}

@@ -19,9 +19,9 @@ pub fn AtaverseCoreRuntime.create(
     }
 }
 
-/// Boot all 13 canonical ATAVERSE services in strict dependency order:
+/// Boot all 14 canonical ATAVERSE services in strict dependency order:
 /// Pandora -> Mycelium -> Hydra -> Gaia -> Acorn -> Karma -> Poseidon ->
-/// Indra -> Ferna -> Christos -> Klev -> Techne -> Agora.
+/// Indra -> Ferna -> Christos -> Klev -> Techne -> Agora -> App.
 pub fn AtaverseCoreRuntime.bootstrap_all(
     mut rt: AtaverseCoreRuntime,
 ) -> () fails { ataverse_core.service_registry.RegistryError } {
@@ -39,7 +39,8 @@ pub fn AtaverseCoreRuntime.bootstrap_all(
     let s11 = ataverse_core.service_registry.CoreBootstrapState.start_next(s10, .Klev)?
     let s12 = ataverse_core.service_registry.CoreBootstrapState.start_next(s11, .Techne)?
     let s13 = ataverse_core.service_registry.CoreBootstrapState.start_next(s12, .Agora)?
-    rt.bootstrap = s13
+    let s14 = ataverse_core.service_registry.CoreBootstrapState.start_next(s13, .App)?
+    rt.bootstrap = s14
 }
 
 pub fn AtaverseCoreRuntime.is_ready(rt: AtaverseCoreRuntime) -> bool {
